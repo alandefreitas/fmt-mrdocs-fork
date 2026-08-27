@@ -36,9 +36,15 @@ FMT_BEGIN_NAMESPACE
 // See https://github.com/pauldreik/safe_duration_cast
 //
 // Copyright Paul Dreik 2019
+/// Helpers for converting between `std::chrono::duration` types without
+/// undefined behavior or erroneous results due to overflow.
 namespace safe_duration_cast {
 
-// DEPRECATED!
+/// Converts `from` to `To`, without loss, when `From` and `To` have the same
+/// signedness. DEPRECATED!
+/// @param from The value to convert.
+/// @param ec Set to a nonzero value if `from` does not fit in `To`.
+/// @return The converted value, or a value-initialized `To` if `ec` is set.
 template <typename To, typename From,
           FMT_ENABLE_IF(!std::is_same<From, To>::value &&
                         std::numeric_limits<From>::is_signed ==
@@ -67,6 +73,9 @@ FMT_CONSTEXPR auto lossless_integral_conversion(const From from, int& ec)
 
 /// Converts From to To, without loss. If the dynamic value of from
 /// can't be converted to To without loss, ec is set.
+/// @param from The value to convert.
+/// @param ec Set to a nonzero value if `from` does not fit in `To`.
+/// @return The converted value, or a value-initialized `To` if `ec` is set.
 template <typename To, typename From,
           FMT_ENABLE_IF(!std::is_same<From, To>::value &&
                         std::numeric_limits<From>::is_signed !=
@@ -101,6 +110,11 @@ FMT_CONSTEXPR auto lossless_integral_conversion(const From from, int& ec)
   return static_cast<To>(from);  // Lossless conversion.
 }
 
+/// Converts `from` to `To` when `From` and `To` are the same type; always
+/// lossless.
+/// @param from The value to convert.
+/// @param ec Always set to 0.
+/// @return `from`, unchanged.
 template <typename To, typename From,
           FMT_ENABLE_IF(std::is_same<From, To>::value)>
 FMT_CONSTEXPR auto lossless_integral_conversion(const From from, int& ec)
@@ -121,6 +135,10 @@ FMT_CONSTEXPR auto lossless_integral_conversion(const From from, int& ec)
  * normal, does not fit in output   | ec is set
  * subnormal                        | best effort
  * -Inf                             | -Inf
+ *
+ * @param from The value to convert.
+ * @param ec Set to a nonzero value if `from` is finite and out of range.
+ * @return The converted value, or a value-initialized `To` if `ec` is set.
  */
 // clang-format on
 template <typename To, typename From,
@@ -145,6 +163,11 @@ FMT_CONSTEXPR auto safe_float_conversion(const From from, int& ec) -> To {
   return static_cast<To>(from);
 }  // function
 
+/// Converts `from` to `To` when `From` and `To` are the same type; always
+/// lossless.
+/// @param from The value to convert.
+/// @param ec Always set to 0.
+/// @return `from`, unchanged.
 template <typename To, typename From,
           FMT_ENABLE_IF(std::is_same<From, To>::value)>
 FMT_CONSTEXPR auto safe_float_conversion(const From from, int& ec) -> To {
@@ -154,6 +177,11 @@ FMT_CONSTEXPR auto safe_float_conversion(const From from, int& ec) -> To {
 }
 
 /// Safe duration_cast between floating point durations
+/// @param from The duration to convert.
+/// @param ec Set to a nonzero value if the conversion overflows or
+///   underflows.
+/// @return The converted duration, or a value-initialized `To` if `ec` is
+///   set.
 template <typename To, typename FromRep, typename FromPeriod,
           FMT_ENABLE_IF(std::is_floating_point<FromRep>::value),
           FMT_ENABLE_IF(std::is_floating_point<typename To::rep>::value)>
@@ -255,12 +283,15 @@ struct local_t {};
 
 }  // namespace detail
 
+/// A time point on the system clock, with the given `Duration` resolution.
 template <typename Duration>
 using sys_time = std::chrono::time_point<std::chrono::system_clock, Duration>;
 
+/// A time point on the UTC clock, with the given `Duration` resolution.
 template <typename Duration>
 using utc_time = std::chrono::time_point<detail::utc_clock, Duration>;
 
+/// A time point on the local clock, with the given `Duration` resolution.
 template <class Duration>
 using local_time = std::chrono::time_point<detail::local_t, Duration>;
 
@@ -495,6 +526,8 @@ FMT_BEGIN_EXPORT
  * Converts given time since epoch as `std::time_t` value into calendar time,
  * expressed in Coordinated Universal Time (UTC). Unlike `std::gmtime`, this
  * function is thread-safe on most platforms.
+ * @param time The time since epoch to convert.
+ * @return The corresponding calendar time in UTC.
  */
 inline auto gmtime(std::time_t time) -> std::tm {
   struct dispatcher {
@@ -531,6 +564,10 @@ inline auto gmtime(std::time_t time) -> std::tm {
   return gt.tm_;
 }
 
+/// Converts given system-clock time point into calendar time, expressed in
+/// Coordinated Universal Time (UTC).
+/// @param time_point The time point to convert.
+/// @return The corresponding calendar time in UTC.
 template <typename Duration>
 inline auto gmtime(sys_time<Duration> time_point) -> std::tm {
   return gmtime(detail::to_time_t(time_point));
@@ -1841,50 +1878,80 @@ using month = std::chrono::month;
 using year = std::chrono::year;
 using year_month_day = std::chrono::year_month_day;
 #else
-// A fallback version of weekday.
+/// A fallback version of `std::chrono::weekday`, used when the standard
+/// library does not provide `__cpp_lib_chrono >= 201907`.
 class weekday {
  private:
   unsigned char value_;
 
  public:
+  /// Constructs a `weekday` holding an unspecified value.
   weekday() = default;
+  /// Constructs a `weekday` from its C-encoded value.
+  /// @param wd The weekday number, `0`-`6` for Sunday-Saturday, or `7` for
+  ///   Sunday.
   constexpr explicit weekday(unsigned wd) noexcept
       : value_(static_cast<unsigned char>(wd != 7 ? wd : 0)) {}
+  /// Returns the C-encoded weekday value.
+  /// @return The weekday number, `0`-`6` for Sunday-Saturday.
   constexpr auto c_encoding() const noexcept -> unsigned { return value_; }
 };
 
+/// A fallback version of `std::chrono::day`, used when the standard library
+/// does not provide `__cpp_lib_chrono >= 201907`.
 class day {
  private:
   unsigned char value_;
 
  public:
+  /// Constructs a `day` holding an unspecified value.
   day() = default;
+  /// Constructs a `day` holding the value `d`.
+  /// @param d The day-of-month number, e.g. `1`.
   constexpr explicit day(unsigned d) noexcept
       : value_(static_cast<unsigned char>(d)) {}
+  /// Returns the day-of-month number stored in this object.
+  /// @return The day-of-month number.
   constexpr explicit operator unsigned() const noexcept { return value_; }
 };
 
+/// A fallback version of `std::chrono::month`, used when the standard
+/// library does not provide `__cpp_lib_chrono >= 201907`.
 class month {
  private:
   unsigned char value_;
 
  public:
+  /// Constructs a `month` holding an unspecified value.
   month() = default;
+  /// Constructs a `month` holding the value `m`.
+  /// @param m The month number, `1`-`12` for January-December.
   constexpr explicit month(unsigned m) noexcept
       : value_(static_cast<unsigned char>(m)) {}
+  /// Returns the month number stored in this object.
+  /// @return The month number, `1`-`12` for January-December.
   constexpr explicit operator unsigned() const noexcept { return value_; }
 };
 
+/// A fallback version of `std::chrono::year`, used when the standard library
+/// does not provide `__cpp_lib_chrono >= 201907`.
 class year {
  private:
   int value_;
 
  public:
+  /// Constructs a `year` holding an unspecified value.
   year() = default;
+  /// Constructs a `year` holding the value `y`.
+  /// @param y The year number, e.g. `2024`.
   constexpr explicit year(int y) noexcept : value_(y) {}
+  /// Returns the year number stored in this object.
+  /// @return The year number.
   constexpr explicit operator int() const noexcept { return value_; }
 };
 
+/// A fallback version of `std::chrono::year_month_day`, used when the
+/// standard library does not provide `__cpp_lib_chrono >= 201907`.
 class year_month_day {
  private:
   fmt::year year_;
@@ -1892,21 +1959,36 @@ class year_month_day {
   fmt::day day_;
 
  public:
+  /// Constructs a `year_month_day` holding unspecified values.
   year_month_day() = default;
+  /// Constructs a `year_month_day` from a year, a month, and a day.
+  /// @param y The year.
+  /// @param m The month.
+  /// @param d The day of the month.
   constexpr year_month_day(const year& y, const month& m, const day& d) noexcept
       : year_(y), month_(m), day_(d) {}
+  /// Returns the year component.
+  /// @return The year component.
   constexpr auto year() const noexcept -> fmt::year { return year_; }
+  /// Returns the month component.
+  /// @return The month component.
   constexpr auto month() const noexcept -> fmt::month { return month_; }
+  /// Returns the day-of-month component.
+  /// @return The day-of-month component.
   constexpr auto day() const noexcept -> fmt::day { return day_; }
 };
 #endif  // __cpp_lib_chrono >= 201907
 
+/// Formats a `fmt::weekday`.
 template <typename Char>
 struct formatter<weekday, Char> : private formatter<std::tm, Char> {
  private:
   bool use_tm_formatter_ = false;
 
  public:
+  /// Parses the chrono format specifier from `ctx`.
+  /// @param ctx The parse context positioned at the format specifier.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     auto it = ctx.begin(), end = ctx.end();
     if (it != end && *it == 'L') {
@@ -1917,6 +1999,10 @@ struct formatter<weekday, Char> : private formatter<std::tm, Char> {
     return use_tm_formatter_ ? formatter<std::tm, Char>::parse(ctx) : it;
   }
 
+  /// Formats `wd` and writes the result to `ctx`'s output iterator.
+  /// @param wd The weekday to format.
+  /// @param ctx The format context receiving the output.
+  /// @return An iterator past the end of the written output.
   template <typename FormatContext>
   auto format(weekday wd, FormatContext& ctx) const -> decltype(ctx.out()) {
     auto time = std::tm();
@@ -1929,18 +2015,26 @@ struct formatter<weekday, Char> : private formatter<std::tm, Char> {
   }
 };
 
+/// Formats a `fmt::day`.
 template <typename Char>
 struct formatter<day, Char> : private formatter<std::tm, Char> {
  private:
   bool use_tm_formatter_ = false;
 
  public:
+  /// Parses the chrono format specifier from `ctx`.
+  /// @param ctx The parse context positioned at the format specifier.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     auto it = ctx.begin(), end = ctx.end();
     use_tm_formatter_ = it != end && *it != '}';
     return use_tm_formatter_ ? formatter<std::tm, Char>::parse(ctx) : it;
   }
 
+  /// Formats `d` and writes the result to `ctx`'s output iterator.
+  /// @param d The day of the month to format.
+  /// @param ctx The format context receiving the output.
+  /// @return An iterator past the end of the written output.
   template <typename FormatContext>
   auto format(day d, FormatContext& ctx) const -> decltype(ctx.out()) {
     auto time = std::tm();
@@ -1953,12 +2047,16 @@ struct formatter<day, Char> : private formatter<std::tm, Char> {
   }
 };
 
+/// Formats a `fmt::month`.
 template <typename Char>
 struct formatter<month, Char> : private formatter<std::tm, Char> {
  private:
   bool use_tm_formatter_ = false;
 
  public:
+  /// Parses the chrono format specifier from `ctx`.
+  /// @param ctx The parse context positioned at the format specifier.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     auto it = ctx.begin(), end = ctx.end();
     if (it != end && *it == 'L') {
@@ -1969,6 +2067,10 @@ struct formatter<month, Char> : private formatter<std::tm, Char> {
     return use_tm_formatter_ ? formatter<std::tm, Char>::parse(ctx) : it;
   }
 
+  /// Formats `m` and writes the result to `ctx`'s output iterator.
+  /// @param m The month to format.
+  /// @param ctx The format context receiving the output.
+  /// @return An iterator past the end of the written output.
   template <typename FormatContext>
   auto format(month m, FormatContext& ctx) const -> decltype(ctx.out()) {
     auto time = std::tm();
@@ -1981,18 +2083,26 @@ struct formatter<month, Char> : private formatter<std::tm, Char> {
   }
 };
 
+/// Formats a `fmt::year`.
 template <typename Char>
 struct formatter<year, Char> : private formatter<std::tm, Char> {
  private:
   bool use_tm_formatter_ = false;
 
  public:
+  /// Parses the chrono format specifier from `ctx`.
+  /// @param ctx The parse context positioned at the format specifier.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     auto it = ctx.begin(), end = ctx.end();
     use_tm_formatter_ = it != end && *it != '}';
     return use_tm_formatter_ ? formatter<std::tm, Char>::parse(ctx) : it;
   }
 
+  /// Formats `y` and writes the result to `ctx`'s output iterator.
+  /// @param y The year to format.
+  /// @param ctx The format context receiving the output.
+  /// @return An iterator past the end of the written output.
   template <typename FormatContext>
   auto format(year y, FormatContext& ctx) const -> decltype(ctx.out()) {
     auto time = std::tm();
@@ -2005,18 +2115,26 @@ struct formatter<year, Char> : private formatter<std::tm, Char> {
   }
 };
 
+/// Formats a `fmt::year_month_day`.
 template <typename Char>
 struct formatter<year_month_day, Char> : private formatter<std::tm, Char> {
  private:
   bool use_tm_formatter_ = false;
 
  public:
+  /// Parses the chrono format specifier from `ctx`.
+  /// @param ctx The parse context positioned at the format specifier.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     auto it = ctx.begin(), end = ctx.end();
     use_tm_formatter_ = it != end && *it != '}';
     return use_tm_formatter_ ? formatter<std::tm, Char>::parse(ctx) : it;
   }
 
+  /// Formats `val` and writes the result to `ctx`'s output iterator.
+  /// @param val The date to format.
+  /// @param ctx The format context receiving the output.
+  /// @return An iterator past the end of the written output.
   template <typename FormatContext>
   auto format(year_month_day val, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -2032,6 +2150,7 @@ struct formatter<year_month_day, Char> : private formatter<std::tm, Char> {
   }
 };
 
+/// Formats a `std::chrono::duration`.
 template <typename Rep, typename Period, typename Char>
 struct formatter<std::chrono::duration<Rep, Period>, Char> {
  private:
@@ -2041,6 +2160,9 @@ struct formatter<std::chrono::duration<Rep, Period>, Char> {
   basic_string_view<Char> fmt_;
 
  public:
+  /// Parses the chrono format specifier from `ctx`.
+  /// @param ctx The parse context positioned at the format specifier.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     auto it = ctx.begin(), end = ctx.end();
     if (it == end || *it == '}') return it;
@@ -2068,6 +2190,10 @@ struct formatter<std::chrono::duration<Rep, Period>, Char> {
     return end;
   }
 
+  /// Formats `d` and writes the result to `ctx`'s output iterator.
+  /// @param d The duration to format.
+  /// @param ctx The format context receiving the output.
+  /// @return An iterator past the end of the written output.
   template <typename FormatContext>
   auto format(std::chrono::duration<Rep, Period> d, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -2098,6 +2224,7 @@ struct formatter<std::chrono::duration<Rep, Period>, Char> {
   }
 };
 
+/// Formats a `std::tm`.
 template <typename Char> struct formatter<std::tm, Char> {
  private:
   format_specs specs_;
@@ -2106,9 +2233,17 @@ template <typename Char> struct formatter<std::tm, Char> {
       detail::string_literal<Char, '%', 'F', ' ', '%', 'T'>();
 
  protected:
+  /// Returns whether the format specifier requested localized output.
+  /// @return `true` if the `L` flag was parsed, `false` otherwise.
   auto localized() const -> bool { return specs_.localized(); }
+  /// Marks the format specifier as requesting localized output.
   FMT_CONSTEXPR void set_localized() { specs_.set_localized(); }
 
+  /// Parses the chrono format specifier from `ctx`.
+  /// @param ctx The parse context positioned at the format specifier.
+  /// @param has_timezone Whether the `%z`/`%Z` timezone conversions are
+  ///   valid for the type being parsed for.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto do_parse(parse_context<Char>& ctx, bool has_timezone)
       -> const Char* {
     auto it = ctx.begin(), end = ctx.end();
@@ -2135,6 +2270,13 @@ template <typename Char> struct formatter<std::tm, Char> {
     return end;
   }
 
+  /// Formats `tm` (with optional sub-second precision) and writes the
+  /// result to `ctx`'s output iterator.
+  /// @param tm The broken-down time to format.
+  /// @param ctx The format context receiving the output.
+  /// @param subsecs The sub-second part to append, or `nullptr` if the
+  ///   value being formatted has whole-second precision.
+  /// @return An iterator past the end of the written output.
   template <typename Duration, typename FormatContext>
   auto do_format(const std::tm& tm, FormatContext& ctx,
                  const Duration* subsecs) const -> decltype(ctx.out()) {
@@ -2154,10 +2296,17 @@ template <typename Char> struct formatter<std::tm, Char> {
   }
 
  public:
+  /// Parses the chrono format specifier from `ctx`.
+  /// @param ctx The parse context positioned at the format specifier.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     return do_parse(ctx, detail::has_tm_gmtoff<std::tm>::value);
   }
 
+  /// Formats `tm` and writes the result to `ctx`'s output iterator.
+  /// @param tm The broken-down time to format.
+  /// @param ctx The format context receiving the output.
+  /// @return An iterator past the end of the written output.
   template <typename FormatContext>
   auto format(const std::tm& tm, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -2166,12 +2315,20 @@ template <typename Char> struct formatter<std::tm, Char> {
 };
 
 // DEPRECATED! Reversed order of template parameters.
+/// Formats a `std::chrono::sys_time`.
 template <typename Char, typename Duration>
 struct formatter<sys_time<Duration>, Char> : private formatter<std::tm, Char> {
+  /// Parses the chrono format specifier from `ctx`.
+  /// @param ctx The parse context positioned at the format specifier.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     return this->do_parse(ctx, true);
   }
 
+  /// Formats `val` and writes the result to `ctx`'s output iterator.
+  /// @param val The system-clock time point to format.
+  /// @param ctx The format context receiving the output.
+  /// @return An iterator past the end of the written output.
   template <typename FormatContext>
   auto format(sys_time<Duration> val, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -2200,9 +2357,14 @@ struct formatter<sys_time<Duration>, Char> : private formatter<std::tm, Char> {
   }
 };
 
+/// Formats a `std::chrono::utc_time`.
 template <typename Duration, typename Char>
 struct formatter<utc_time<Duration>, Char>
     : formatter<sys_time<Duration>, Char> {
+  /// Formats `val` and writes the result to `ctx`'s output iterator.
+  /// @param val The UTC time point to format.
+  /// @param ctx The format context receiving the output.
+  /// @return An iterator past the end of the written output.
   template <typename FormatContext>
   auto format(utc_time<Duration> val, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -2211,13 +2373,21 @@ struct formatter<utc_time<Duration>, Char>
   }
 };
 
+/// Formats a `std::chrono::local_time`, which has an unspecified time zone.
 template <typename Duration, typename Char>
 struct formatter<local_time<Duration>, Char>
     : private formatter<std::tm, Char> {
+  /// Parses the chrono format specifier from `ctx`.
+  /// @param ctx The parse context positioned at the format specifier.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     return this->do_parse(ctx, false);
   }
 
+  /// Formats `val` and writes the result to `ctx`'s output iterator.
+  /// @param val The local time to format.
+  /// @param ctx The format context receiving the output.
+  /// @return An iterator past the end of the written output.
   template <typename FormatContext>
   auto format(local_time<Duration> val, FormatContext& ctx) const
       -> decltype(ctx.out()) {

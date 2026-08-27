@@ -27,8 +27,22 @@ FMT_PRAGMA_CLANG(diagnostic error "-Wreturn-stack-address")
 
 FMT_BEGIN_NAMESPACE
 
+/// The style used to format a range or range-like type.
 FMT_EXPORT
-enum class range_format { disabled, map, set, sequence, string, debug_string };
+enum class range_format {
+  /// Range formatting is disabled; the type is not treated as a range.
+  disabled,
+  /// Formatted as a map, i.e. `{key: value, ...}`.
+  map,
+  /// Formatted as a set, i.e. `{value, ...}`.
+  set,
+  /// Formatted as a generic sequence, i.e. `[value, ...]`.
+  sequence,
+  /// Formatted as a string.
+  string,
+  /// Formatted as an escaped, quoted debug string.
+  debug_string
+};
 
 namespace detail {
 
@@ -286,17 +300,25 @@ template <typename FormatContext> struct format_tuple_element {
 
 }  // namespace detail
 
+/// Detects whether `T` is a tuple-like type (supports `std::tuple_size`) that
+/// is not also a range.
 FMT_EXPORT
 template <typename T> struct is_tuple_like {
+  /// `true` if `T` is tuple-like and not a range, `false` otherwise.
   static constexpr bool value =
       detail::is_tuple_like_<T>::value && !detail::is_range_<T>::value;
 };
 
+/// Detects whether every element of tuple-like type `T` is formattable with
+/// character type `C`.
 FMT_EXPORT
 template <typename T, typename C> struct is_tuple_formattable {
+  /// `true` if every element of `T` is formattable, `false` otherwise.
   static constexpr bool value = detail::is_tuple_formattable_<T, C>::value;
 };
 
+/// Formats a tuple-like type as a parenthesized, separator-delimited
+/// sequence of its elements.
 template <typename Tuple, typename Char>
 struct formatter<Tuple, Char,
                  enable_if_t<fmt::is_tuple_like<Tuple>::value &&
@@ -312,18 +334,27 @@ struct formatter<Tuple, Char,
       detail::string_literal<Char, ')'>{};
 
  public:
+  /// Constructs a formatter with the default separator and parentheses.
   FMT_CONSTEXPR formatter() {}
 
+  /// Sets the string written between formatted tuple elements.
+  /// @param sep The separator to use.
   FMT_CONSTEXPR void set_separator(basic_string_view<Char> sep) {
     separator_ = sep;
   }
 
+  /// Sets the strings written before the first and after the last element.
+  /// @param open The opening bracket string.
+  /// @param close The closing bracket string.
   FMT_CONSTEXPR void set_brackets(basic_string_view<Char> open,
                                   basic_string_view<Char> close) {
     opening_bracket_ = open;
     closing_bracket_ = close;
   }
 
+  /// Parses the format specifier for the tuple and its elements.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     auto it = ctx.begin();
     auto end = ctx.end();
@@ -338,6 +369,11 @@ struct formatter<Tuple, Char,
     return it;
   }
 
+  /// Formats `value`, writing each element with its formatter, separated by
+  /// the configured separator and enclosed in brackets.
+  /// @param value The tuple to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const Tuple& value, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -349,8 +385,11 @@ struct formatter<Tuple, Char,
   }
 };
 
+/// Detects whether `T` is a range that should be formatted as a range, i.e.
+/// it has `begin`/`end` but is not optional-like or string-like.
 FMT_EXPORT
 template <typename T, typename Char> struct is_range {
+  /// `true` if `T` should be formatted as a range, `false` otherwise.
   static constexpr bool value = detail::is_range_<T>::value &&
                                 !detail::is_optional_like_<T>::value &&
                                 !detail::has_to_string_view<T>::value;
@@ -370,16 +409,25 @@ struct is_formattable_delayed
     : is_formattable<uncvref_type<maybe_const_range<R>>, Char> {};
 }  // namespace detail
 
+/// Logical AND of a list of traits, each exposing a `value` bool constant,
+/// short-circuiting like `std::conjunction`.
 template <typename...> struct conjunction : std::true_type {};
+/// Single-trait base case: `conjunction<P>` inherits `P` directly.
 template <typename P> struct conjunction<P> : P {};
+/// Recursive case: `conjunction<P1, Pn...>` is `P1` if it is false, otherwise
+/// `conjunction<Pn...>`.
 template <typename P1, typename... Pn>
 struct conjunction<P1, Pn...>
     : conditional_t<bool(P1::value), conjunction<Pn...>, P1> {};
 
+/// Formats a range as a bracketed, separator-delimited sequence of its
+/// elements.
 FMT_EXPORT
 template <typename T, typename Char, typename Enable = void>
 struct range_formatter;
 
+/// Formats a range whose elements are of unqualified, formattable type `T`
+/// as a bracketed, separator-delimited sequence.
 template <typename T, typename Char>
 struct range_formatter<
     T, Char,
@@ -412,22 +460,33 @@ struct range_formatter<
   }
 
  public:
+  /// Constructs a formatter with the default separator and brackets.
   FMT_CONSTEXPR range_formatter() {}
 
+  /// Returns the formatter used to format individual range elements.
+  /// @return A reference to the underlying element formatter.
   FMT_CONSTEXPR auto underlying() -> detail::range_formatter_type<Char, T>& {
     return underlying_;
   }
 
+  /// Sets the string written between formatted range elements.
+  /// @param sep The separator to use.
   FMT_CONSTEXPR void set_separator(basic_string_view<Char> sep) {
     separator_ = sep;
   }
 
+  /// Sets the strings written before the first and after the last element.
+  /// @param open The opening bracket string.
+  /// @param close The closing bracket string.
   FMT_CONSTEXPR void set_brackets(basic_string_view<Char> open,
                                   basic_string_view<Char> close) {
     opening_bracket_ = open;
     closing_bracket_ = close;
   }
 
+  /// Parses the format specifier for the range and its elements.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     auto it = ctx.begin();
     auto end = ctx.end();
@@ -468,6 +527,11 @@ struct range_formatter<
     return underlying_.parse(ctx);
   }
 
+  /// Formats `range`, writing each element with the underlying formatter,
+  /// separated by the configured separator and enclosed in brackets.
+  /// @param range The range to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename R, typename FormatContext>
   FMT_CONSTEXPR auto format(R&& range, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -490,6 +554,8 @@ struct range_formatter<
   }
 };
 
+/// Determines the `range_format` used to format `T`, e.g. `map`, `set`,
+/// `string`, or `disabled` if `T` is not a formattable range.
 FMT_EXPORT
 template <typename T, typename Char, typename Enable = void>
 struct range_format_kind
@@ -497,6 +563,8 @@ struct range_format_kind
           is_range<T, Char>::value, detail::range_format_kind_<T>,
           std::integral_constant<range_format, range_format::disabled>> {};
 
+/// Formats a range `R` as a bracketed, separator-delimited sequence of its
+/// elements, for range kinds other than map, string, and debug string.
 template <typename R, typename Char>
 struct formatter<
     R, Char,
@@ -512,8 +580,12 @@ struct formatter<
   range_formatter<detail::uncvref_type<range_type>, Char> range_formatter_;
 
  public:
+  /// Marks this formatter as not requiring locking, since it performs no
+  /// locale-dependent formatting itself.
   using nonlocking = void;
 
+  /// Constructs the formatter, using `{}` brackets instead of the default
+  /// `[]` when `R` is formatted as a set.
   FMT_CONSTEXPR formatter() {
     if FMT_CONSTEXPR20 (range_format_kind<R, Char>::value != range_format::set)
       return;
@@ -521,10 +593,17 @@ struct formatter<
                                   detail::string_literal<Char, '}'>{});
   }
 
+  /// Parses the format specifier for the range and its elements.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     return range_formatter_.parse(ctx);
   }
 
+  /// Formats `range` by delegating to the underlying range formatter.
+  /// @param range The range to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   FMT_CONSTEXPR auto format(range_type& range, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -532,7 +611,8 @@ struct formatter<
   }
 };
 
-// A map formatter.
+/// Formats a map-like range `R` as a `{key: value, ...}` sequence of its
+/// key-value pairs.
 template <typename R, typename Char>
 struct formatter<
     R, Char,
@@ -548,8 +628,13 @@ struct formatter<
   bool no_delimiters_ = false;
 
  public:
+  /// Constructs the formatter with the default `{key: value, ...}` layout.
   FMT_CONSTEXPR formatter() {}
 
+  /// Parses the format specifier for the map and its key-value pairs.
+  /// `n` suppresses the enclosing braces.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     auto it = ctx.begin();
     auto end = ctx.end();
@@ -568,6 +653,10 @@ struct formatter<
     return it;
   }
 
+  /// Formats `map` as a sequence of `key: value` pairs.
+  /// @param map The map-like range to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(map_type& map, FormatContext& ctx) const -> decltype(ctx.out()) {
     auto out = ctx.out();
@@ -589,7 +678,8 @@ struct formatter<
   }
 };
 
-// A (debug_)string formatter.
+/// Formats a range `R` of characters as a string, quoting and escaping it
+/// when `R`'s range format kind is `debug_string`.
 template <typename R, typename Char>
 struct formatter<
     R, Char,
@@ -608,10 +698,19 @@ struct formatter<
   formatter<string_type, Char> underlying_;
 
  public:
+  /// Parses the format specifier, delegating to the underlying string
+  /// formatter.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     return underlying_.parse(ctx);
   }
 
+  /// Formats `range` as a string, quoting it if this is a debug-string
+  /// formatter.
+  /// @param range The range of characters to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(range_type& range, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -629,16 +728,27 @@ struct formatter<
   }
 };
 
+/// A view over the iterator range `[begin, end)` that formats its elements
+/// separated by `sep`, produced by `fmt::join`.
 template <typename It, typename Sentinel, typename Char = char>
 struct join_view : detail::view {
+  /// The iterator to the first element to format.
   It begin;
+  /// The sentinel marking the end of the range.
   Sentinel end;
+  /// The string inserted between formatted elements.
   basic_string_view<Char> sep;
 
+  /// Constructs a view over `[b, e)` with elements separated by `s`.
+  /// @param b The iterator to the first element to format.
+  /// @param e The sentinel marking the end of the range.
+  /// @param s The separator to insert between elements.
   FMT_CONSTEXPR join_view(It b, Sentinel e, basic_string_view<Char> s)
       : begin(std::move(b)), end(e), sep(s) {}
 };
 
+/// Formats a `join_view`, writing each element with its own formatter,
+/// separated by `join_view::sep`.
 template <typename It, typename Sentinel, typename Char>
 struct formatter<join_view<It, Sentinel, Char>, Char> {
  private:
@@ -655,12 +765,22 @@ struct formatter<join_view<It, Sentinel, Char>, Char> {
                              join_view<It, Sentinel, Char>>;
 
  public:
+  /// Marks this formatter as not requiring locking, since it performs no
+  /// locale-dependent formatting itself.
   using nonlocking = void;
 
+  /// Parses the format specifier, delegating to the element formatter.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     return value_formatter_.parse(ctx);
   }
 
+  /// Formats `value`, writing each element with the element formatter,
+  /// separated by `value.sep`.
+  /// @param value The join view to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   FMT_CONSTEXPR auto format(view& value, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -681,11 +801,18 @@ struct formatter<join_view<It, Sentinel, Char>, Char> {
   }
 };
 
+/// A view over `tuple` that formats its elements separated by `sep`,
+/// produced by `fmt::join`.
 FMT_EXPORT
 template <typename Tuple, typename Char> struct tuple_join_view : detail::view {
+  /// The tuple whose elements are formatted.
   const Tuple& tuple;
+  /// The string inserted between formatted elements.
   basic_string_view<Char> sep;
 
+  /// Constructs a view over `t` with elements separated by `s`.
+  /// @param t The tuple to format.
+  /// @param s The separator to insert between elements.
   FMT_CONSTEXPR tuple_join_view(const Tuple& t, basic_string_view<Char> s)
       : tuple(t), sep{s} {}
 };
@@ -697,13 +824,22 @@ template <typename Tuple, typename Char> struct tuple_join_view : detail::view {
 #  define FMT_TUPLE_JOIN_SPECIFIERS 0
 #endif
 
+/// Formats a `tuple_join_view`, writing each tuple element with its own
+/// formatter, separated by `tuple_join_view::sep`.
 template <typename Tuple, typename Char>
 struct formatter<tuple_join_view<Tuple, Char>, Char,
                  enable_if_t<is_tuple_like<Tuple>::value>> {
+  /// Parses the format specifier for each tuple element.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     return do_parse(ctx, std::tuple_size<Tuple>());
   }
 
+  /// Formats `value`, writing each tuple element with its own formatter.
+  /// @param value The tuple join view to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   FMT_CONSTEXPR auto format(const tuple_join_view<Tuple, Char>& value,
                             FormatContext& ctx) const ->
@@ -780,10 +916,14 @@ template <typename T> struct is_container_adaptor {
   template <typename> static void check(...);
 
  public:
+  /// `true` if `T` is a container adaptor exposing a `container_type`
+  /// member type, `false` otherwise.
   static constexpr bool value =
       !std::is_void<decltype(check<T>(nullptr))>::value;
 };
 
+/// Formats a container adaptor `T` (like `std::stack`) as its underlying
+/// container.
 template <typename T, typename Char>
 struct formatter<
     T, Char,
@@ -791,7 +931,12 @@ struct formatter<
                             bool_constant<range_format_kind<T, Char>::value ==
                                           range_format::disabled>>::value>>
     : formatter<detail::all<typename T::container_type>, Char> {
+  /// A view over `T`'s underlying container type.
   using all = detail::all<typename T::container_type>;
+  /// Formats `value`'s underlying container.
+  /// @param value The container adaptor to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const T& value, FormatContext& ctx) const -> decltype(ctx.out()) {
     struct getter : T {
@@ -807,6 +952,11 @@ FMT_BEGIN_EXPORT
 
 /// Returns a view that formats the iterator range `[begin, end)` with elements
 /// separated by `sep`.
+/// @param begin The iterator to the first element to format.
+/// @param end The sentinel marking the end of the range.
+/// @param sep The separator to insert between elements.
+/// @return A view that formats `[begin, end)` with elements separated by
+///   `sep`.
 template <typename It, typename Sentinel>
 auto join(It begin, Sentinel end, string_view sep) -> join_view<It, Sentinel> {
   return {std::move(begin), end, sep};
@@ -825,6 +975,10 @@ auto join(It begin, Sentinel end, string_view sep) -> join_view<It, Sentinel> {
  *
  *     fmt::print("{:02}", fmt::join(v, ", "));
  *     // Output: 01, 02, 03
+ *
+ * @param r The range to format.
+ * @param sep The separator to insert between elements.
+ * @return A view that formats `r` with elements separated by `sep`.
  */
 template <typename Range, FMT_ENABLE_IF(!is_tuple_like<Range>::value)>
 FMT_CONSTEXPR auto join(Range&& r, string_view sep)
@@ -841,6 +995,10 @@ FMT_CONSTEXPR auto join(Range&& r, string_view sep)
  *     auto t = std::tuple<int, char>(1, 'a');
  *     fmt::print("{}", fmt::join(t, ", "));
  *     // Output: 1, a
+ *
+ * @param tuple The tuple to format.
+ * @param sep The separator to insert between elements.
+ * @return An object that formats `tuple` with elements separated by `sep`.
  */
 template <typename Tuple, FMT_ENABLE_IF(is_tuple_like<Tuple>::value)>
 FMT_CONSTEXPR auto join(const Tuple& tuple FMT_LIFETIMEBOUND, string_view sep)
@@ -856,6 +1014,10 @@ FMT_CONSTEXPR auto join(const Tuple& tuple FMT_LIFETIMEBOUND, string_view sep)
  *
  *     fmt::print("{}", fmt::join({1, 2, 3}, ", "));
  *     // Output: "1, 2, 3"
+ *
+ * @param list The initializer list to format.
+ * @param sep The separator to insert between elements.
+ * @return An object that formats `list` with elements separated by `sep`.
  */
 template <typename T>
 FMT_DEPRECATED auto join(std::initializer_list<T> list, string_view sep)

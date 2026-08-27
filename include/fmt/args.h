@@ -128,8 +128,13 @@ FMT_EXPORT template <typename Context> class dynamic_format_arg_store {
   }
 
  public:
+  /// Constructs an empty dynamic argument store.
   constexpr dynamic_format_arg_store() = default;
 
+  /// Converts the store into `basic_format_args` referring to its contents,
+  /// for passing to a type-erased formatting function.
+  /// @return A `basic_format_args` object referring to the arguments stored
+  ///         in this store.
   operator basic_format_args<Context>() const {
     return basic_format_args<Context>(data(), static_cast<int>(data_.size()),
                                       !named_info_.empty());
@@ -149,6 +154,8 @@ FMT_EXPORT template <typename Context> class dynamic_format_arg_store {
    *     store.push_back("abc");
    *     store.push_back(1.5f);
    *     std::string result = fmt::vformat("{} and {} and {}", store);
+   *
+   * @param arg The argument to add.
    */
   template <typename T> void push_back(const T& arg) {
     if FMT_CONSTEXPR20 (need_copy<T>::value)
@@ -169,6 +176,8 @@ FMT_EXPORT template <typename Context> class dynamic_format_arg_store {
    *     band[9] = 'c'; // Changing str affects the output.
    *     std::string result = fmt::vformat("{}", store);
    *     // result == "Rolling Scones"
+   *
+   * @param arg A reference wrapper for the argument to add.
    */
   template <typename T> void push_back(std::reference_wrapper<T> arg) {
     static_assert(
@@ -181,6 +190,8 @@ FMT_EXPORT template <typename Context> class dynamic_format_arg_store {
    * Adds named argument into the dynamic store for later passing to a
    * formatting function. `std::reference_wrapper` is supported to avoid
    * copying of the argument. The name is always copied into the store.
+   *
+   * @param arg The named argument to add.
    */
   template <typename T> void push_back(const named_arg<T, char_type>& arg) {
     const char_type* arg_name =
@@ -200,8 +211,13 @@ FMT_EXPORT template <typename Context> class dynamic_format_arg_store {
     dynamic_args_ = {};
   }
 
-  /// Reserves space to store at least `new_cap` arguments including
-  /// `new_cap_named` named arguments.
+  /**
+   * Reserves space to store at least `new_cap` arguments including
+   * `new_cap_named` named arguments.
+   *
+   * @param new_cap The total number of arguments to reserve space for.
+   * @param new_cap_named The number of named arguments to reserve space for.
+   */
   void reserve(size_t new_cap, size_t new_cap_named) {
     FMT_ASSERT(new_cap >= new_cap_named,
                "set of arguments includes set of named arguments");
@@ -209,7 +225,11 @@ FMT_EXPORT template <typename Context> class dynamic_format_arg_store {
     named_info_.reserve(new_cap_named);
   }
 
-  /// Returns the number of elements in the store.
+  /**
+   * Returns the number of elements in the store.
+   *
+   * @return The number of elements in the store.
+   */
   auto size() const noexcept -> size_t { return data_.size(); }
 };
 

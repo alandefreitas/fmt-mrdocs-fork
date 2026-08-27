@@ -99,16 +99,21 @@ template <typename Char> class basic_cstring_view {
 
  public:
   /// Constructs a string reference object from a C string.
+  /// @param s The null-terminated C string to reference.
   basic_cstring_view(const Char* s) : data_(s) {}
 
   /// Constructs a string reference from an `std::string` object.
+  /// @param s The string to reference.
   basic_cstring_view(const std::basic_string<Char>& s) : data_(s.c_str()) {}
 
   /// Returns the pointer to a C string.
+  /// @return A pointer to the null-terminated C string.
   auto c_str() const -> const Char* { return data_; }
 };
 
+/// A `basic_cstring_view` for `char` strings.
 using cstring_view = basic_cstring_view<char>;
+/// A `basic_cstring_view` for `wchar_t` strings.
 using wcstring_view = basic_cstring_view<wchar_t>;
 
 #ifdef _WIN32
@@ -156,35 +161,54 @@ auto windows_error(int error_code, string_view message, const T&... args)
 // Can be used to report errors from destructors.
 FMT_API void report_windows_error(int error_code, const char* message) noexcept;
 #else
+/// Returns the system error category used to construct `std::system_error`
+/// objects on non-Windows platforms.
+/// @return A reference to the system error category.
 inline auto system_category() noexcept -> const std::error_category& {
   return std::system_category();
 }
 #endif  // _WIN32
 
-// A buffered file.
+/// A buffered file.
 class buffered_file {
  private:
   FILE* file_;
 
+  /// A file. A closed file is represented by a file object with descriptor
+  /// -1. Methods that are not declared with noexcept may throw
+  /// `fmt::system_error` in case of failure.
   friend class file;
 
   inline explicit buffered_file(FILE* f) : file_(f) {}
 
  public:
-  buffered_file(const buffered_file&) = delete;
-  void operator=(const buffered_file&) = delete;
+  /// Copy construction is disabled; a `buffered_file` owns the underlying
+  /// `FILE` and is not meant to be duplicated.
+  /// @param other The object that would have been copied from.
+  buffered_file(const buffered_file& other) = delete;
+  /// Copy assignment is disabled; a `buffered_file` owns the underlying
+  /// `FILE` and is not meant to be duplicated.
+  /// @param other The object that would have been copied from.
+  void operator=(const buffered_file& other) = delete;
 
-  // Constructs a buffered_file object which doesn't represent any file.
+  /// Constructs a buffered_file object which doesn't represent any file.
   inline buffered_file() noexcept : file_(nullptr) {}
 
-  // Destroys the object closing the file it represents if any.
+  /// Destroys the object closing the file it represents if any.
   FMT_API ~buffered_file() noexcept;
 
  public:
+  /// Constructs a `buffered_file` object taking ownership of the file
+  /// represented by `other`, leaving `other` in an empty state.
+  /// @param other The object whose file is moved from.
   inline buffered_file(buffered_file&& other) noexcept : file_(other.file_) {
     other.file_ = nullptr;
   }
 
+  /// Closes the file currently represented by this object, if any, and
+  /// takes ownership of the file represented by `other`.
+  /// @param other The object whose file is moved from.
+  /// @return A reference to this object.
   inline auto operator=(buffered_file&& other) -> buffered_file& {
     close();
     file_ = other.file_;
@@ -192,17 +216,27 @@ class buffered_file {
     return *this;
   }
 
-  // Opens a file.
+  /// Opens a file.
+  /// @param filename The path of the file to open.
+  /// @param mode The mode string passed to the underlying C `fopen` call.
   FMT_API buffered_file(cstring_view filename, cstring_view mode);
 
-  // Closes the file.
+  /// Closes the file.
   FMT_API void close();
 
-  // Returns the pointer to a FILE object representing this file.
+  /// Returns the pointer to a FILE object representing this file.
+  /// @return The underlying `FILE*`, or `nullptr` if this object doesn't
+  ///     represent any file.
   inline auto get() const noexcept -> FILE* { return file_; }
 
+  /// Returns the file descriptor associated with this file.
+  /// @return The underlying file descriptor.
   FMT_API auto descriptor() const -> int;
 
+  /// Formats `args` according to specifications in `fmt` and writes the
+  /// output to this file.
+  /// @param fmt The format string.
+  /// @param args The arguments to format.
   template <typename... T>
   inline void print(string_view fmt, const T&... args) {
     fmt::vargs<T...> vargs = {{args...}};
@@ -213,12 +247,12 @@ class buffered_file {
 
 #if FMT_USE_FCNTL
 
-// A file. Closed file is represented by a file object with descriptor -1.
-// Methods that are not declared with noexcept may throw
-// fmt::system_error in case of failure. Note that some errors such as
-// closing the file multiple times will cause a crash on Windows rather
-// than an exception. You can get standard behavior by overriding the
-// invalid parameter handler with _set_invalid_parameter_handler.
+/// A file. A closed file is represented by a file object with descriptor -1.
+/// Methods that are not declared with noexcept may throw
+/// `fmt::system_error` in case of failure. Note that some errors such as
+/// closing the file multiple times will cause a crash on Windows rather
+/// than an exception. You can get standard behavior by overriding the
+/// invalid parameter handler with `_set_invalid_parameter_handler`.
 class FMT_API file {
  private:
   int fd_;  // File descriptor.

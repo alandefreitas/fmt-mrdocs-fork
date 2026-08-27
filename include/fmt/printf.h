@@ -18,6 +18,7 @@
 FMT_BEGIN_NAMESPACE
 FMT_BEGIN_EXPORT
 
+/// The formatting context used to evaluate `printf`-style format strings.
 template <typename Char> class basic_printf_context {
  private:
   basic_appender<Char> out_;
@@ -28,20 +29,38 @@ template <typename Char> class basic_printf_context {
                 "Unsupported code unit type.");
 
  public:
+  /// The character type used by this context.
   using char_type = Char;
-  enum { builtin_types = 1 };
+  /// Flags describing the argument types this context supports.
+  enum {
+    /// Indicates that this context only supports the built-in argument types.
+    builtin_types = 1
+  };
 
   /// Constructs a `printf_context` object. References to the arguments are
   /// stored in the context object so make sure they have appropriate lifetimes.
+  /// @param out The output iterator to write the formatted result to.
+  /// @param args The arguments to be formatted.
   basic_printf_context(basic_appender<Char> out,
                        basic_format_args<basic_printf_context> args)
       : out_(out), args_(args) {}
 
+  /// Returns the output iterator that the formatted result is written to.
+  /// @return The output iterator that the formatted result is written to.
   auto out() -> basic_appender<Char> { return out_; }
-  void advance_to(basic_appender<Char>) {}
+  /// No-op; `printf` output is not resumed mid-format.
+  /// @param it Unused output iterator, accepted to satisfy the format
+  ///   context interface.
+  void advance_to([[maybe_unused]] basic_appender<Char> it) {}
 
+  /// Returns the locale associated with this context. `printf` formatting
+  /// is always unlocalized.
+  /// @return A reference to the (empty) locale.
   auto locale() -> locale_ref { return {}; }
 
+  /// Returns the argument with the specified id.
+  /// @param id The zero-based index of the argument.
+  /// @return The argument with the specified id.
   auto arg(int id) const -> basic_format_arg<basic_printf_context> {
     return args_.get(id);
   }
@@ -560,24 +579,39 @@ void vprintf(buffer<Char>& buf, basic_string_view<Char> format,
 }
 }  // namespace detail
 
+/// A `basic_printf_context` for `char` strings.
 using printf_context = basic_printf_context<char>;
+/// A `basic_printf_context` for `wchar_t` strings.
 using wprintf_context = basic_printf_context<wchar_t>;
 
+/// The type-erased argument list used with `printf_context`.
 using printf_args = basic_format_args<printf_context>;
+/// The type-erased argument list used with `wprintf_context`.
 using wprintf_args = basic_format_args<wprintf_context>;
 
 /// Constructs an `format_arg_store` object that contains references to
 /// arguments and can be implicitly converted to `printf_args`.
+/// @param args The arguments to store references to.
+/// @return A `format_arg_store` object that can be implicitly converted to
+/// `printf_args`.
 template <typename Char = char, typename... T>
 inline auto make_printf_args(T&... args)
     -> decltype(fmt::make_format_args<basic_printf_context<Char>>(args...)) {
   return fmt::make_format_args<basic_printf_context<Char>>(args...);
 }
 
+/// A helper that maps a character type to the type-erased argument list
+/// used with `basic_printf_context<Char>`.
 template <typename Char> struct vprintf_args {
+  /// The type-erased argument list type for `Char`.
   using type = basic_format_args<basic_printf_context<Char>>;
 };
 
+/// Formats `args` according to specifications in `fmt` and returns the
+/// result as a string.
+/// @param fmt The format string.
+/// @param args The type-erased arguments to format.
+/// @return The formatted string.
 template <typename Char>
 inline auto vsprintf(basic_string_view<Char> fmt,
                      typename vprintf_args<Char>::type args)
@@ -594,17 +628,31 @@ inline auto vsprintf(basic_string_view<Char> fmt,
  * **Example**:
  *
  *     std::string message = fmt::sprintf("The answer is %d", 42);
+ *
+ * @param fmt The format string.
+ * @param args The arguments to format.
+ * @return The formatted string.
  */
 template <typename... T>
 inline auto sprintf(string_view fmt, const T&... args) -> std::string {
   return vsprintf(fmt, make_printf_args(args...));
 }
+/// A deprecated `wchar_t` overload of `sprintf`.
+/// @param fmt The format string.
+/// @param args The arguments to format.
+/// @return The formatted string.
 template <typename... T>
 FMT_DEPRECATED auto sprintf(basic_string_view<wchar_t> fmt, const T&... args)
     -> std::wstring {
   return vsprintf(fmt, make_printf_args<wchar_t>(args...));
 }
 
+/// Formats `args` according to specifications in `fmt` and writes the
+/// output to the file `f`.
+/// @param f The file to write the output to.
+/// @param fmt The format string.
+/// @param args The type-erased arguments to format.
+/// @return The number of characters written, or -1 on failure.
 template <typename Char>
 auto vfprintf(std::FILE* f, basic_string_view<Char> fmt,
               typename vprintf_args<Char>::type args) -> int {
@@ -623,11 +671,21 @@ auto vfprintf(std::FILE* f, basic_string_view<Char> fmt,
  * **Example**:
  *
  *     fmt::fprintf(stderr, "Don't %s!", "panic");
+ *
+ * @param f The file to write the output to.
+ * @param fmt The format string.
+ * @param args The arguments to format.
+ * @return The number of characters written, or -1 on failure.
  */
 template <typename... T>
 inline auto fprintf(std::FILE* f, string_view fmt, const T&... args) -> int {
   return vfprintf(f, fmt, make_printf_args(args...));
 }
+/// A deprecated `wchar_t` overload of `fprintf`.
+/// @param f The file to write the output to.
+/// @param fmt The format string.
+/// @param args The arguments to format.
+/// @return The number of characters written, or -1 on failure.
 template <typename... T>
 FMT_DEPRECATED auto fprintf(std::FILE* f, basic_string_view<wchar_t> fmt,
                             const T&... args) -> int {
@@ -641,6 +699,10 @@ FMT_DEPRECATED auto fprintf(std::FILE* f, basic_string_view<wchar_t> fmt,
  * **Example**:
  *
  *   fmt::printf("Elapsed time: %.2f seconds", 1.23);
+ *
+ * @param fmt The format string.
+ * @param args The arguments to format.
+ * @return The number of characters written, or -1 on failure.
  */
 template <typename... T>
 inline auto printf(string_view fmt, const T&... args) -> int {

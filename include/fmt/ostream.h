@@ -72,11 +72,17 @@ template <typename T> struct streamed_view {
 
 FMT_BEGIN_EXPORT
 
-// Formats an object of type T that has an overloaded ostream operator<<.
+/// Formats an object of type T that has an overloaded ostream operator<<.
 template <typename Char>
 struct basic_ostream_formatter : formatter<basic_string_view<Char>, Char> {
+  /// Disabled; ostream-based formatting has no debug format.
   void set_debug_format() = delete;
 
+  /// Formats `value` by streaming it through `operator<<` and writing the
+  /// result to `ctx`.
+  /// @param value The object to format.
+  /// @param ctx The formatting context to write the result to.
+  /// @return An iterator past the end of the output.
   template <typename T, typename Context>
   auto format(const T& value, Context& ctx) const -> decltype(ctx.out()) {
     auto buffer = basic_memory_buffer<Char>();
@@ -90,11 +96,19 @@ struct basic_ostream_formatter : formatter<basic_string_view<Char>, Char> {
   }
 };
 
+/// A `basic_ostream_formatter` for `char` strings.
 using ostream_formatter = basic_ostream_formatter<char>;
 
+/// A formatter for values wrapped with `fmt::streamed`, which formats the
+/// wrapped value via its ostream `operator<<`.
 template <typename T, typename Char>
 struct formatter<detail::streamed_view<T>, Char>
     : basic_ostream_formatter<Char> {
+  /// Formats the value wrapped by `view` by streaming it through
+  /// `operator<<` and writing the result to `ctx`.
+  /// @param view The wrapper holding the value to format.
+  /// @param ctx The formatting context to write the result to.
+  /// @return An iterator past the end of the output.
   template <typename Context>
   auto format(detail::streamed_view<T> view, Context& ctx) const
       -> decltype(ctx.out()) {
@@ -109,12 +123,20 @@ struct formatter<detail::streamed_view<T>, Char>
  *
  *     fmt::print("Current thread id: {}\n",
  *                fmt::streamed(std::this_thread::get_id()));
+ *
+ * @param value The value to format via ostream `operator<<`.
+ * @return A view that formats `value` via an ostream `operator<<`.
  */
 template <typename T>
 constexpr auto streamed(const T& value) -> detail::streamed_view<T> {
   return {value};
 }
 
+/// Formats `args` according to specifications in `fmt` and writes the
+/// output to the stream `os`.
+/// @param os The output stream to write to.
+/// @param fmt The format string.
+/// @param args The arguments to format.
 inline void vprint(std::ostream& os, string_view fmt, format_args args) {
   auto buffer = memory_buffer();
   detail::vformat_to(buffer, fmt, args);
@@ -148,6 +170,10 @@ inline void vprint(std::ostream& os, string_view fmt, format_args args) {
  * **Example**:
  *
  *     fmt::print(cerr, "Don't {}!", "panic");
+ *
+ * @param os The output stream to write to.
+ * @param fmt The format string.
+ * @param args The arguments to format.
  */
 template <typename... T>
 void print(std::ostream& os, format_string<T...> fmt, T&&... args) {
@@ -158,6 +184,11 @@ void print(std::ostream& os, format_string<T...> fmt, T&&... args) {
   detail::write_buffer(os, buffer);
 }
 
+/// Formats `args` according to specifications in `fmt`, writes the output
+/// to the stream `os` followed by a newline.
+/// @param os The output stream to write to.
+/// @param fmt The format string.
+/// @param args The arguments to format.
 template <typename... T>
 void println(std::ostream& os, format_string<T...> fmt, T&&... args) {
   fmt::print(os, FMT_STRING("{}\n"),
