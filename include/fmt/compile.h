@@ -17,9 +17,11 @@
 FMT_BEGIN_NAMESPACE
 FMT_BEGIN_EXPORT
 
-// A compile-time string which is compiled into fast formatting code.
+/// A compile-time string which is compiled into fast formatting code.
 class compiled_string {};
 
+/// A trait that detects whether `S` is a compile-time string produced by
+/// `FMT_COMPILE`, i.e. derives from `compiled_string`.
 template <typename S>
 struct is_compiled_string : std::is_base_of<compiled_string, S> {};
 
@@ -40,6 +42,8 @@ struct is_compiled_string : std::is_base_of<compiled_string, S> {};
 #  define FMT_COMPILE(s) FMT_STRING(s)
 #endif
 
+#if FMT_USE_NONTYPE_TEMPLATE_ARGS
+inline namespace literals {
 /**
  * Converts a string literal into a format string that will be parsed at
  * compile time and converted into efficient formatting code. Requires support
@@ -51,9 +55,9 @@ struct is_compiled_string : std::is_base_of<compiled_string, S> {};
  *     // runtime format string processing.
  *     using namespace fmt::literals;
  *     std::string s = fmt::format("{}"_cf, 42);
+ *
+ * @return The compile-time format string produced from the literal.
  */
-#if FMT_USE_NONTYPE_TEMPLATE_ARGS
-inline namespace literals {
 template <detail::fixed_string Str> constexpr auto operator""_cf() {
   return FMT_COMPILE(Str.data);
 }
@@ -473,6 +477,11 @@ FMT_BEGIN_EXPORT
 
 #if defined(__cpp_if_constexpr) && defined(__cpp_return_type_deduction)
 
+/// Formats `args` according to the pre-compiled format string `cf` and
+/// returns the result as a string.
+/// @param cf The pre-compiled format string.
+/// @param args The arguments to format.
+/// @return The formatted result as a string.
 template <typename CompiledFormat, typename... T,
           typename Char = typename CompiledFormat::char_type,
           FMT_ENABLE_IF(detail::is_compiled_format<CompiledFormat>::value)>
@@ -484,6 +493,12 @@ FMT_INLINE FMT_CONSTEXPR_STRING auto format(const CompiledFormat& cf,
   return s;
 }
 
+/// Formats `args` according to the pre-compiled format string `cf` and
+/// writes the result to the output iterator `out`.
+/// @param out The output iterator to write to.
+/// @param cf The pre-compiled format string.
+/// @param args The arguments to format.
+/// @return An iterator past the end of the output written.
 template <typename OutputIt, typename CompiledFormat, typename... T,
           FMT_ENABLE_IF(detail::is_compiled_format<CompiledFormat>::value)>
 constexpr FMT_INLINE auto format_to(OutputIt out, const CompiledFormat& cf,
@@ -491,9 +506,14 @@ constexpr FMT_INLINE auto format_to(OutputIt out, const CompiledFormat& cf,
   return cf.format(out, args...);
 }
 
+/// Formats `args` according to the compiled format string `fmt` and returns
+/// the result as a string.
+/// @param fmt The compiled format string.
+/// @param args The arguments to format.
+/// @return The formatted result as a string.
 template <typename S, typename... T,
           FMT_ENABLE_IF(is_compiled_string<S>::value)>
-FMT_INLINE FMT_CONSTEXPR_STRING auto format(const S&, T&&... args)
+FMT_INLINE FMT_CONSTEXPR_STRING auto format(const S& fmt, T&&... args)
     -> std::basic_string<typename S::char_type> {
   if constexpr (std::is_same<typename S::char_type, char>::value) {
     constexpr auto str = basic_string_view<typename S::char_type>(S());
@@ -518,9 +538,16 @@ FMT_INLINE FMT_CONSTEXPR_STRING auto format(const S&, T&&... args)
   }
 }
 
+/// Formats `args` according to the compiled format string `fmt` and writes
+/// the result to the output iterator `out`.
+/// @param out The output iterator to write to.
+/// @param fmt The compiled format string.
+/// @param args The arguments to format.
+/// @return An iterator past the end of the output written.
 template <typename OutputIt, typename S, typename... T,
           FMT_ENABLE_IF(is_compiled_string<S>::value)>
-FMT_CONSTEXPR auto format_to(OutputIt out, const S&, T&&... args) -> OutputIt {
+FMT_CONSTEXPR auto format_to(OutputIt out, const S& fmt, T&&... args)
+    -> OutputIt {
   constexpr auto compiled = detail::compile<T...>(S());
   if constexpr (std::is_same<remove_cvref_t<decltype(compiled)>,
                              detail::unknown_format>()) {
@@ -533,6 +560,14 @@ FMT_CONSTEXPR auto format_to(OutputIt out, const S&, T&&... args) -> OutputIt {
 }
 #endif
 
+/// Formats `args` according to the compiled format string `fmt` and writes
+/// at most `n` characters to the output iterator `out`.
+/// @param out The output iterator to write to.
+/// @param n The maximum number of characters to write.
+/// @param fmt The compiled format string.
+/// @param args The arguments to format.
+/// @return The output iterator past the end of the output written and the
+///     total (untruncated) output size.
 template <typename OutputIt, typename S, typename... T,
           FMT_ENABLE_IF(is_compiled_string<S>::value)>
 auto format_to_n(OutputIt out, size_t n, const S& fmt, T&&... args)
@@ -543,6 +578,11 @@ auto format_to_n(OutputIt out, size_t n, const S& fmt, T&&... args)
   return {buf.out(), buf.count()};
 }
 
+/// Returns the number of characters produced by formatting `args` according
+/// to the compiled format string `fmt`, without writing the output anywhere.
+/// @param fmt The compiled format string.
+/// @param args The arguments to format.
+/// @return The size of the formatted output, in characters.
 template <typename S, typename... T,
           FMT_ENABLE_IF(is_compiled_string<S>::value)>
 FMT_CONSTEXPR20 auto formatted_size(const S& fmt, T&&... args) -> size_t {
@@ -551,6 +591,11 @@ FMT_CONSTEXPR20 auto formatted_size(const S& fmt, T&&... args) -> size_t {
   return buf.count();
 }
 
+/// Formats `args` according to the compiled format string `fmt` and writes
+/// the result to the file `f`.
+/// @param f The file to write to.
+/// @param fmt The compiled format string.
+/// @param args The arguments to format.
 template <typename S, typename... T,
           FMT_ENABLE_IF(is_compiled_string<S>::value)>
 void print(std::FILE* f, const S& fmt, T&&... args) {
@@ -559,24 +604,36 @@ void print(std::FILE* f, const S& fmt, T&&... args) {
   detail::print(f, {buf.data(), buf.size()});
 }
 
+/// Formats `args` according to the compiled format string `fmt` and writes
+/// the result to `stdout`.
+/// @param fmt The compiled format string.
+/// @param args The arguments to format.
 template <typename S, typename... T,
           FMT_ENABLE_IF(is_compiled_string<S>::value)>
 void print(const S& fmt, T&&... args) {
   print(stdout, fmt, std::forward<T>(args)...);
 }
 
+/// Holds a null-terminated string of exactly `N - 1` characters, produced by
+/// formatting a compiled format string at compile time.
 template <size_t N> class static_format_result {
  private:
   char data[N];
 
  public:
+  /// Formats `args` according to the compiled format string `fmt` into the
+  /// internal fixed-size buffer, null-terminating the result.
+  /// @param fmt The compiled format string.
+  /// @param args The arguments to format.
   template <typename S, typename... T,
             FMT_ENABLE_IF(is_compiled_string<S>::value)>
   explicit FMT_CONSTEXPR static_format_result(const S& fmt, T&&... args) {
     *fmt::format_to(data, fmt, std::forward<T>(args)...) = '\0';
   }
 
+  /// @return The formatted result as a `fmt::string_view`.
   FMT_CONSTEXPR auto str() const -> fmt::string_view { return {data, N - 1}; }
+  /// @return The formatted result as a null-terminated C string.
   FMT_CONSTEXPR auto c_str() const -> const char* { return data; }
 };
 
@@ -593,6 +650,8 @@ template <size_t N> class static_format_result {
  *     // Produces the static string "42" at compile time.
  *     static constexpr auto result = FMT_STATIC_FORMAT("{}", 42);
  *     const char* s = result.c_str();
+ *
+ * @param fmt_str The compile-time format string.
  */
 #define FMT_STATIC_FORMAT(fmt_str, ...)                            \
   fmt::static_format_result<                                       \

@@ -173,6 +173,13 @@ template <typename Locale> format_facet<Locale>::format_facet(Locale& loc) {
 }
 
 #if FMT_USE_LOCALE
+/// Writes `val` to `out`, formatted with `specs` and localized using the
+/// facet's `std::locale`.
+/// @param out The output iterator to write to.
+/// @param val The value to format.
+/// @param specs The format specifiers to apply.
+/// @return `true` if `val` was a localizable type and was written to `out`,
+///     `false` otherwise.
 template <>
 FMT_API FMT_FUNC auto format_facet<std::locale>::do_put(
     appender out, loc_value val, const format_specs& specs) const -> bool {
@@ -1398,12 +1405,22 @@ small_divisor_case_label:
 }  // namespace dragonbox
 }  // namespace detail
 
+/// A `formatter` specialization for `detail::bigint`, used to print its
+/// value as hexadecimal bigits for debugging.
 template <> struct formatter<detail::bigint> {
+  /// Parses the (empty) format specifier for `detail::bigint`.
+  /// @param ctx The parse context to read the format specifier from.
+  /// @return An iterator past the end of the parsed format specifier.
   FMT_CONSTEXPR auto parse(format_parse_context& ctx)
       -> format_parse_context::iterator {
     return ctx.begin();
   }
 
+  /// Writes `n` to `ctx` as its bigits in hexadecimal, most significant
+  /// first, followed by `p<exponent>` if `n` has a nonzero exponent.
+  /// @param n The value to format.
+  /// @param ctx The format context to write the formatted output to.
+  /// @return An iterator past the end of the output written.
   auto format(const detail::bigint& n, format_context& ctx) const
       -> format_context::iterator {
     auto out = ctx.out();

@@ -292,16 +292,26 @@ struct has_format_as_member<
 
 }  // namespace detail
 
+/// Returns `p.get()` as a `const void*` for use with the `{}` pointer
+/// format.
+/// @param p The `unique_ptr` whose managed pointer is returned.
+/// @return The raw pointer managed by `p`.
 template <typename T, typename Deleter>
 auto ptr(const std::unique_ptr<T, Deleter>& p) -> const void* {
   return p.get();
 }
+/// Returns `p.get()` as a `const void*` for use with the `{}` pointer
+/// format.
+/// @param p The `shared_ptr` whose managed pointer is returned.
+/// @return The raw pointer managed by `p`.
 template <typename T> auto ptr(const std::shared_ptr<T>& p) -> const void* {
   return p.get();
 }
 
 #if FMT_CPP_LIB_FILESYSTEM
 
+/// Formats `std::filesystem::path`, honoring the `?` debug-quoting and
+/// `g` generic-path-format specifiers.
 template <typename Char> struct formatter<std::filesystem::path, Char> {
  private:
   format_specs specs_;
@@ -310,8 +320,13 @@ template <typename Char> struct formatter<std::filesystem::path, Char> {
   char path_type_ = 0;
 
  public:
+  /// Enables or disables debug (quoted) formatting.
+  /// @param set `true` to quote and escape the formatted path.
   FMT_CONSTEXPR void set_debug_format(bool set = true) { debug_ = set; }
 
+  /// Parses the path-specific format specifier, e.g. width, `?`, or `g`.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) {
     auto it = ctx.begin(), end = ctx.end();
     if (it == end) return it;
@@ -330,6 +345,11 @@ template <typename Char> struct formatter<std::filesystem::path, Char> {
     return it;
   }
 
+  /// Formats `p` into `ctx`, applying width and the parsed debug/generic
+  /// options.
+  /// @param p The filesystem path to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const std::filesystem::path& p, FormatContext& ctx) const {
     auto specs = specs_;
@@ -351,23 +371,36 @@ template <typename Char> struct formatter<std::filesystem::path, Char> {
   }
 };
 
+/// A `std::filesystem::path` subclass whose `string()`-like accessors
+/// return UTF-8 encoded strings regardless of platform.
 class path : public std::filesystem::path {
  public:
+  /// Returns the path as a UTF-8 encoded string, formatted for display.
+  /// @return The native-format path, converted to UTF-8.
   auto display_string() const -> std::string {
     const std::filesystem::path& base = *this;
     return fmt::format(FMT_STRING("{}"), base);
   }
+  /// Returns the path in the native narrow (system) encoding.
+  /// @return The result of `string()`.
   auto system_string() const -> std::string { return string(); }
 
+  /// Returns the generic-format path as a UTF-8 encoded, debug-quoted
+  /// string.
+  /// @return The generic-format path, quoted and escaped for display.
   auto generic_display_string() const -> std::string {
     const std::filesystem::path& base = *this;
     return fmt::format(FMT_STRING("{:g}"), base);
   }
+  /// Returns the generic-format path in the native narrow encoding.
+  /// @return The result of `generic_string()`.
   auto generic_system_string() const -> std::string { return generic_string(); }
 };
 
 #endif  // FMT_CPP_LIB_FILESYSTEM
 
+/// Formats `std::bitset<N>` as a string of `'0'`/`'1'` characters, most
+/// significant bit first.
 template <size_t N, typename Char>
 struct formatter<std::bitset<N>, Char>
     : nested_formatter<basic_string_view<Char>, Char> {
@@ -385,6 +418,10 @@ struct formatter<std::bitset<N>, Char>
   };
 
  public:
+  /// Formats `bs` as a bit string into `ctx`.
+  /// @param bs The bitset to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const std::bitset<N>& bs, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -392,10 +429,14 @@ struct formatter<std::bitset<N>, Char>
   }
 };
 
+/// Formats `std::thread::id` the same way as its `operator<<` overload,
+/// via `basic_ostream_formatter`.
 template <typename Char>
 struct formatter<std::thread::id, Char> : basic_ostream_formatter<Char> {};
 
 #ifdef __cpp_lib_optional
+/// Formats `std::optional<T>` as `optional(value)`, or as `none` when it
+/// is empty.
 template <typename T, typename Char>
 struct formatter<std::optional<T>, Char,
                  std::enable_if_t<is_formattable<T, Char>::value>> {
@@ -408,11 +449,19 @@ struct formatter<std::optional<T>, Char,
       detail::string_literal<Char, 'n', 'o', 'n', 'e'>{};
 
  public:
+  /// Parses the format specifier for the underlying value's formatter.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) {
     detail::maybe_set_debug_format(underlying_, true);
     return underlying_.parse(ctx);
   }
 
+  /// Formats `opt` as `optional(value)`, or as `none` when empty, into
+  /// `ctx`.
+  /// @param opt The optional value to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const std::optional<T>& opt, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -428,15 +477,25 @@ struct formatter<std::optional<T>, Char,
 #endif  // __cpp_lib_optional
 
 #ifdef __cpp_lib_expected
+/// Formats `std::expected<T, E>` as `expected(value)` when it holds a
+/// value, or as `unexpected(error)` when it holds an error.
 template <typename T, typename E, typename Char>
 struct formatter<std::expected<T, E>, Char,
                  std::enable_if_t<(std::is_void<T>::value ||
                                    is_formattable<T, Char>::value) &&
                                   is_formattable<E, Char>::value>> {
+  /// Accepts no format specifier of its own; returns `ctx` unchanged.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     return ctx.begin();
   }
 
+  /// Formats `value` as `expected(value)` or `unexpected(error)` into
+  /// `ctx`.
+  /// @param value The expected object to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const std::expected<T, E>& value, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -455,13 +514,21 @@ struct formatter<std::expected<T, E>, Char,
   }
 };
 
+/// Formats `std::unexpected<E>` as `unexpected(error)`.
 template <typename E, typename Char>
 struct formatter<std::unexpected<E>, Char,
                  std::enable_if_t<is_formattable<E, Char>::value>> {
+  /// Accepts no format specifier of its own; returns `ctx` unchanged.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     return ctx.begin();
   }
 
+  /// Formats `value` as `unexpected(error)` into `ctx`.
+  /// @param value The unexpected object to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const std::unexpected<E>& value, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -477,9 +544,17 @@ struct formatter<std::unexpected<E>, Char,
 #endif  // __cpp_lib_expected
 
 #ifdef __cpp_lib_source_location
+/// Formats `std::source_location` as `file:line:column: function`.
 template <> struct formatter<std::source_location> {
+  /// Accepts no format specifier of its own; returns `ctx` unchanged.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<>& ctx) { return ctx.begin(); }
 
+  /// Formats `loc` as `file:line:column: function` into `ctx`.
+  /// @param loc The source location to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const std::source_location& loc, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -498,31 +573,52 @@ template <> struct formatter<std::source_location> {
 
 #if FMT_CPP_LIB_VARIANT
 
+/// Detects whether `T` is a variant-like type, i.e. exposes the
+/// `std::variant`-style `index()`/`std::visit` interface.
 template <typename T> struct is_variant_like {
+  /// `true` if `T` is variant-like, `false` otherwise.
   static constexpr bool value = detail::is_variant_like_<T>::value;
 };
 
+/// Formats `std::monostate` as the literal string `monostate`.
 template <typename Char> struct formatter<std::monostate, Char> {
+  /// Accepts no format specifier of its own; returns `ctx` unchanged.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     return ctx.begin();
   }
 
+  /// Writes the literal string `monostate` into `ctx`.
+  /// @param value The monostate object to format (carries no data).
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
-  FMT_CONSTEXPR auto format(const std::monostate&, FormatContext& ctx) const
+  FMT_CONSTEXPR auto format([[maybe_unused]] const std::monostate& value,
+                            FormatContext& ctx) const
       -> decltype(ctx.out()) {
     return detail::write<Char>(ctx.out(), "monostate");
   }
 };
 
+/// Formats a variant-like type as `variant(alternative)`, or as
+/// `valueless by exception` if it holds no value.
 template <typename Variant, typename Char>
 struct formatter<Variant, Char,
                  std::enable_if_t<std::conjunction_v<
                      is_variant_like<Variant>,
                      detail::is_variant_formattable<Variant, Char>>>> {
+  /// Accepts no format specifier of its own; returns `ctx` unchanged.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     return ctx.begin();
   }
 
+  /// Formats `value` as `variant(alternative)` into `ctx`.
+  /// @param value The variant-like object to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   FMT_CONSTEXPR20 auto format(const Variant& value, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -546,6 +642,8 @@ struct formatter<Variant, Char,
 
 #endif  // FMT_CPP_LIB_VARIANT
 
+/// Formats `std::error_code` as `category:value`, or as its `message()`
+/// when the `s` type specifier is given.
 template <> struct formatter<std::error_code> {
  private:
   format_specs specs_;
@@ -553,8 +651,14 @@ template <> struct formatter<std::error_code> {
   bool debug_ = false;
 
  public:
+  /// Enables (or disables) debug-quoting of the formatted output.
+  /// @param set Whether debug format is enabled.
   FMT_CONSTEXPR void set_debug_format(bool set = true) { debug_ = set; }
 
+  /// Parses fill/align/width, the `?` debug flag, and the `s` (message)
+  /// type specifier.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<>& ctx) -> const char* {
     auto it = ctx.begin(), end = ctx.end();
     if (it == end) return it;
@@ -576,6 +680,11 @@ template <> struct formatter<std::error_code> {
     return it;
   }
 
+  /// Formats `ec` as `category:value`, or as `ec.message()` when the `s`
+  /// specifier was given, into `ctx`.
+  /// @param ec The error code to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   FMT_CONSTEXPR20 auto format(const std::error_code& ec,
                               FormatContext& ctx) const -> decltype(ctx.out()) {
@@ -601,12 +710,20 @@ template <> struct formatter<std::error_code> {
 };
 
 #if FMT_USE_RTTI
+/// Formats `std::type_info` as its demangled type name.
 template <> struct formatter<std::type_info> {
  public:
+  /// Accepts no format specifier of its own; returns `ctx` unchanged.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<>& ctx) -> const char* {
     return ctx.begin();
   }
 
+  /// Writes the demangled name of `ti` into `ctx`.
+  /// @param ti The type info to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename Context>
   auto format(const std::type_info& ti, Context& ctx) const
       -> decltype(ctx.out()) {
@@ -615,6 +732,9 @@ template <> struct formatter<std::type_info> {
 };
 #endif  // FMT_USE_RTTI
 
+/// Formats any type derived from `std::exception` as its `what()` message,
+/// optionally prefixed with its demangled type name when the `t`
+/// specifier is given.
 template <typename T>
 struct formatter<
     T, char,
@@ -625,6 +745,9 @@ struct formatter<
   bool with_typename_ = false;
 
  public:
+  /// Parses fill/align/width and the `t` (with-typename) type specifier.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<>& ctx) -> const char* {
     auto it = ctx.begin();
     auto end = ctx.end();
@@ -643,6 +766,11 @@ struct formatter<
     return it;
   }
 
+  /// Formats `ex`'s message (and optionally its type name) into `ctx`,
+  /// applying the parsed fill/align/width.
+  /// @param ex The exception to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename Context>
   auto format(const std::exception& ex, Context& ctx) const
       -> decltype(ctx.out()) {
@@ -655,7 +783,10 @@ struct formatter<
   }
 
  protected:
-  // Applies the parsed fill/align/width to an already-formatted message.
+  /// Applies the parsed fill/align/width to an already-formatted message.
+  /// @param ctx The format context to write the output to.
+  /// @param message The already-formatted message to pad and write.
+  /// @return An iterator past the end of the output.
   template <typename Context>
   auto write_padded(Context& ctx, string_view message) const
       -> decltype(ctx.out()) {
@@ -696,7 +827,14 @@ struct formatter<
   }
 };
 
+/// Formats `std::exception_ptr` by rethrowing and formatting the exception
+/// it holds, or as `none` when empty.
 template <> struct formatter<std::exception_ptr> : formatter<std::exception> {
+  /// Rethrows `ep` and formats the caught exception's message into `ctx`,
+  /// or writes `none`/`unknown exception` when appropriate.
+  /// @param ep The exception pointer to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const std::exception_ptr& ep, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -711,12 +849,22 @@ template <> struct formatter<std::exception_ptr> : formatter<std::exception> {
   }
 };
 
+/// Formats a signed bit-precise integer (`_BitInt(N)`) the same way as
+/// `long long`, by first converting it.
 template <int N, typename Char>
 struct formatter<detail::bitint<N>, Char> : formatter<long long, Char> {
   static_assert(N <= 64, "unsupported _BitInt");
+  /// Converts `x` to `long long`.
+  /// @param x The bit-precise integer to convert.
+  /// @return The value of `x` as a `long long`.
   static auto format_as(detail::bitint<N> x) -> long long {
     return static_cast<long long>(x);
   }
+  /// Converts `x` to `long long` and formats the resulting value into
+  /// `ctx`.
+  /// @param x The bit-precise integer to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename Context>
   auto format(detail::bitint<N> x, Context& ctx) const -> decltype(ctx.out()) {
     return formatter<long long, Char>::format(format_as(x), ctx);
@@ -729,6 +877,10 @@ struct formatter<detail::ubitint<N>, Char> : formatter<ullong, Char> {
   static auto format_as(detail::ubitint<N> x) -> ullong {
     return static_cast<ullong>(x);
   }
+  /// Converts `x` to `ullong` and formats the resulting value into `ctx`.
+  /// @param x The unsigned bit-precise integer to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename Context>
   auto format(detail::ubitint<N> x, Context& ctx) const -> decltype(ctx.out()) {
     return formatter<ullong, Char>::format(format_as(x), ctx);
@@ -738,10 +890,16 @@ struct formatter<detail::ubitint<N>, Char> : formatter<ullong, Char> {
 // We can't use std::vector<bool, Allocator>::reference and
 // std::bitset<N>::reference because the compiler can't deduce Allocator and N
 // in partial specialization.
+/// Formats a bit-reference proxy (e.g. `std::vector<bool>::reference` or
+/// `std::bitset<N>::reference`) the same way as the `bool` it refers to.
 template <typename BitRef, typename Char>
 struct formatter<BitRef, Char,
                  enable_if_t<detail::is_bit_reference_like<BitRef>::value>>
     : formatter<bool, Char> {
+  /// Formats `v`, converted to `bool`, into `ctx`.
+  /// @param v The bit-reference proxy to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   FMT_CONSTEXPR auto format(const BitRef& v, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -750,11 +908,19 @@ struct formatter<BitRef, Char,
 };
 
 #ifdef __cpp_lib_byte
+/// Formats `std::byte` the same way as the `unsigned char` it holds.
 template <typename Char>
 struct formatter<std::byte, Char> : formatter<unsigned, Char> {
+  /// Converts `b` to its underlying `unsigned char` value.
+  /// @param b The byte to convert.
+  /// @return The value of `b` as an `unsigned char`.
   FMT_CONSTEXPR static auto format_as(std::byte b) -> unsigned char {
     return static_cast<unsigned char>(b);
   }
+  /// Formats `b`, converted to `unsigned char`, into `ctx`.
+  /// @param b The byte to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename Context>
   FMT_CONSTEXPR auto format(std::byte b, Context& ctx) const
       -> decltype(ctx.out()) {
@@ -763,10 +929,16 @@ struct formatter<std::byte, Char> : formatter<unsigned, Char> {
 };
 #endif
 
+/// Formats `std::atomic<T>` the same way as the `T` value it holds, loading
+/// it before formatting.
 template <typename T, typename Char>
 struct formatter<std::atomic<T>, Char,
                  enable_if_t<is_formattable<T, Char>::value>>
     : formatter<T, Char> {
+  /// Loads `v` and formats the resulting value into `ctx`.
+  /// @param v The atomic value to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const std::atomic<T>& v, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -775,8 +947,13 @@ struct formatter<std::atomic<T>, Char,
 };
 
 #ifdef __cpp_lib_atomic_flag_test
+/// Formats `std::atomic_flag` the same way as the `bool` returned by `test`.
 template <typename Char>
 struct formatter<std::atomic_flag, Char> : formatter<bool, Char> {
+  /// Tests `v` and formats the resulting value into `ctx`.
+  /// @param v The atomic flag to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const std::atomic_flag& v, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -787,9 +964,13 @@ struct formatter<std::atomic_flag, Char> : formatter<bool, Char> {
 
 template <typename T> struct is_tuple_like;
 
+/// `std::complex<T>` is formatted as a complex number, not as a tuple-like
+/// pair of its real and imaginary parts.
 template <typename T>
 struct is_tuple_like<std::complex<T>> : std::false_type {};
 
+/// Formats `std::complex<T>` as `real+imagi` (or `real-imagi`), applying the
+/// parsed specs to both the real and imaginary parts.
 template <typename T, typename Char> struct formatter<std::complex<T>, Char> {
  private:
   detail::dynamic_format_specs<Char> specs_;
@@ -816,12 +997,20 @@ template <typename T, typename Char> struct formatter<std::complex<T>, Char> {
   }
 
  public:
+  /// Parses the format specifier for the complex number's real and
+  /// imaginary parts.
+  /// @param ctx The parse context, positioned after the argument id.
+  /// @return An iterator past the end of the parsed specifier.
   FMT_CONSTEXPR auto parse(parse_context<Char>& ctx) -> const Char* {
     if (ctx.begin() == ctx.end() || *ctx.begin() == '}') return ctx.begin();
     return parse_format_specs(ctx.begin(), ctx.end(), specs_, ctx,
                               detail::type_constant<T, Char>::value);
   }
 
+  /// Formats `c` as `real+imagi` (or `real-imagi`) into `ctx`.
+  /// @param c The complex number to format.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(const std::complex<T>& c, FormatContext& ctx) const
       -> decltype(ctx.out()) {
@@ -852,6 +1041,7 @@ template <typename T, typename Char> struct formatter<std::complex<T>, Char> {
   }
 };
 
+/// Formats `std::reference_wrapper<T>` the same way as the referenced `T`.
 template <typename T, typename Char>
 struct formatter<std::reference_wrapper<T>, Char,
                  // Guard against format_as because reference_wrapper is
@@ -860,6 +1050,10 @@ struct formatter<std::reference_wrapper<T>, Char,
                              !detail::has_format_as<T>::value &&
                              !detail::has_format_as_member<T>::value>>
     : formatter<remove_cvref_t<T>, Char> {
+  /// Formats the object referenced by `ref` into `ctx`.
+  /// @param ref The reference wrapper whose referent is formatted.
+  /// @param ctx The format context to write the output to.
+  /// @return An iterator past the end of the output.
   template <typename FormatContext>
   auto format(std::reference_wrapper<T> ref, FormatContext& ctx) const
       -> decltype(ctx.out()) {

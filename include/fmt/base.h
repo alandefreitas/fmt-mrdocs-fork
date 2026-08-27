@@ -268,6 +268,7 @@ FMT_PRAGMA_MSVC(warning(disable : 4702))
 #ifndef FMT_BEGIN_NAMESPACE
 #  define FMT_BEGIN_NAMESPACE \
     namespace fmt {           \
+    /** Inline namespace used to version the library's ABI; its members are also reachable directly through `fmt` because it is inline. */ \
     inline namespace v12 {
 #  define FMT_END_NAMESPACE \
     }                       \
@@ -313,27 +314,49 @@ FMT_PRAGMA_MSVC(warning(disable : 4702))
   using unused = int[];          \
   (void)unused { 0, (expr, 0)... }
 
+/// Top-level namespace for the {fmt} formatting library, wrapping all public
+/// API in the inline namespace `v12` used to version the library's ABI.
 FMT_BEGIN_NAMESPACE
 
 // Implementations of enable_if_t and other metafunctions for older systems.
+/// Alias for `std::enable_if<B, T>::type`, provided for compilers that
+/// predate C++14's `std::enable_if_t`.
 template <bool B, typename T = void>
 using enable_if_t = typename std::enable_if<B, T>::type;
+/// Alias for `std::conditional<B, T, F>::type`, provided for compilers that
+/// predate C++14's `std::conditional_t`.
 template <bool B, typename T, typename F>
 using conditional_t = typename std::conditional<B, T, F>::type;
+/// Alias for `std::integral_constant<bool, B>`, provided for compilers that
+/// predate C++17's `std::bool_constant`.
 template <bool B> using bool_constant = std::integral_constant<bool, B>;
+/// Alias for `std::remove_reference<T>::type`, provided for compilers that
+/// predate C++14's `std::remove_reference_t`.
 template <typename T>
 using remove_reference_t = typename std::remove_reference<T>::type;
+/// Alias for `std::remove_const<T>::type`, provided for compilers that
+/// predate C++14's `std::remove_const_t`.
 template <typename T>
 using remove_const_t = typename std::remove_const<T>::type;
+/// Alias for `std::remove_cv<std::remove_reference<T>::type>::type`,
+/// provided for compilers that predate C++20's `std::remove_cvref_t`.
 template <typename T>
 using remove_cvref_t = typename std::remove_cv<remove_reference_t<T>>::type;
+/// Alias for `std::make_unsigned<T>::type`, provided for compilers that
+/// predate C++14's `std::make_unsigned_t`.
 template <typename T>
 using make_unsigned_t = typename std::make_unsigned<T>::type;
+/// Alias for `std::underlying_type<T>::type`, provided for compilers that
+/// predate C++14's `std::underlying_type_t`.
 template <typename T>
 using underlying_t = typename std::underlying_type<T>::type;
+/// Alias for `std::decay<T>::type`, provided for compilers that predate
+/// C++14's `std::decay_t`.
 template <typename T> using decay_t = typename std::decay<T>::type;
+/// The type of the `nullptr` literal.
 using nullptr_t = decltype(nullptr);
 
+/// Alias for `unsigned long long`.
 using ullong = unsigned long long;
 
 #if (FMT_GCC_VERSION && FMT_GCC_VERSION < 500) || FMT_MSC_VERSION
@@ -343,10 +366,16 @@ template <typename...> struct void_t_impl {
 };
 template <typename... T> using void_t = typename void_t_impl<T...>::type;
 #else
+/// Alias that maps any set of types to `void`, used to detect the validity
+/// of an expression in SFINAE contexts.
 template <typename...> using void_t = void;
 #endif
 
+/// An empty placeholder type used where a value is required by the API but
+/// carries no information, e.g. as the mapped type for arguments that don't
+/// match any supported formatting type.
 struct monostate {
+  /// Constructs a `monostate` object.
   constexpr monostate() {}
 };
 
@@ -359,13 +388,26 @@ struct monostate {
 #  define FMT_ENABLE_IF(...) fmt::enable_if_t<(__VA_ARGS__), int> = 0
 #endif
 
+/// Returns the smaller of `a` and `b`.
+/// @param a The first value to compare.
+/// @param b The second value to compare.
+/// @return `a` if it is less than `b`, otherwise `b`.
 template <typename T> constexpr auto min_of(T a, T b) -> T {
   return a < b ? a : b;
 }
+/// Returns the larger of `a` and `b`.
+/// @param a The first value to compare.
+/// @param b The second value to compare.
+/// @return `a` if it is greater than `b`, otherwise `b`.
 template <typename T> constexpr auto max_of(T a, T b) -> T {
   return a > b ? a : b;
 }
 
+/// Reports an assertion failure, used by the `FMT_ASSERT` macro when
+/// `condition` evaluates to false.
+/// @param file The path of the source file where the assertion failed.
+/// @param line The line number where the assertion failed.
+/// @param message The message describing the failed assertion.
 FMT_NORETURN FMT_API void assert_fail(const char* file, int line,
                                       const char* message);
 
@@ -524,16 +566,25 @@ template <typename Char> class basic_string_view {
   size_t size_;
 
  public:
+  /// The character type stored in the string view.
   using value_type = Char;
+  /// The iterator type used to traverse the string view.
   using iterator = const Char*;
 
+  /// Constructs an empty string view.
   constexpr basic_string_view() noexcept : data_(nullptr), size_(0) {}
+  /// Constructs a string view from a pointer to the first character and the
+  /// number of characters.
+  /// @param s A pointer to the first character.
+  /// @param count The number of characters.
   constexpr basic_string_view(const Char* s, size_t count) noexcept
       : data_(s), size_(count) {}
 
 #if FMT_GCC_VERSION
   FMT_ALWAYS_INLINE
 #endif
+  /// Constructs a string view from a null-terminated string.
+  /// @param s A pointer to a null-terminated string.
   FMT_CONSTEXPR basic_string_view(const Char* s) : data_(s) {
 #if FMT_HAS_BUILTIN(__builtin_strlen) || FMT_GCC_VERSION || FMT_CLANG_VERSION
     if (std::is_same<Char, char>::value && !detail::is_constant_evaluated()) {
@@ -546,6 +597,9 @@ template <typename Char> class basic_string_view {
     size_ = len;
   }
 
+  /// Constructs a string view from an `std::string`-like object such as
+  /// `std::basic_string` or `std::basic_string_view`.
+  /// @param s The string-like object to view.
   template <
       typename S,
       FMT_ENABLE_IF(detail::is_std_string_like<S>::value&&  //
@@ -553,80 +607,133 @@ template <typename Char> class basic_string_view {
   constexpr basic_string_view(const S& s) noexcept
       : data_(s.data()), size_(s.size()) {}
 
+  /// @return A pointer to the first character of the view.
   constexpr auto data() const noexcept -> const Char* { return data_; }
+  /// @return The number of characters in the view.
   constexpr auto size() const noexcept -> size_t { return size_; }
 
+  /// @return An iterator to the first character of the view.
   constexpr auto begin() const noexcept -> iterator { return data_; }
+  /// @return An iterator past the last character of the view.
   constexpr auto end() const noexcept -> iterator { return data_ + size_; }
 
+  /// @param pos The position of the character to access.
+  /// @return A reference to the character at `pos`.
   constexpr auto operator[](size_t pos) const noexcept -> const Char& {
     return data_[pos];
   }
 
+  /// Removes the first `n` characters from the view.
+  /// @param n The number of characters to remove.
   FMT_CONSTEXPR void remove_prefix(size_t n) noexcept {
     data_ += n;
     size_ -= n;
   }
 
+  /// @param sv The string view to test as a prefix.
+  /// @return `true` if this view starts with `sv`.
   FMT_CONSTEXPR auto starts_with(basic_string_view sv) const noexcept -> bool {
     return size_ >= sv.size_ && detail::compare(data_, sv.data_, sv.size_) == 0;
   }
+  /// @param c The character to test as a prefix.
+  /// @return `true` if this view starts with `c`.
   FMT_CONSTEXPR auto starts_with(Char c) const noexcept -> bool {
     return size_ >= 1 && *data_ == c;
   }
+  /// @param s The null-terminated string to test as a prefix.
+  /// @return `true` if this view starts with `s`.
   FMT_CONSTEXPR auto starts_with(const Char* s) const -> bool {
     return starts_with(basic_string_view(s));
   }
 
+  /// Lexicographically compares this view with `other`.
+  /// @param other The string view to compare with.
+  /// @return A negative value if this view is less than `other`, zero if
+  ///   they are equal, or a positive value if this view is greater than
+  ///   `other`.
   FMT_CONSTEXPR auto compare(basic_string_view other) const -> int {
     int cmp = detail::compare(data_, other.data_, min_of(size_, other.size_));
     if (cmp != 0) return cmp;
     return size_ == other.size_ ? 0 : (size_ < other.size_ ? -1 : 1);
   }
 
+  /// @param lhs The left-hand string view.
+  /// @param rhs The right-hand string view.
+  /// @return `true` if `lhs` and `rhs` are equal.
   FMT_CONSTEXPR friend auto operator==(basic_string_view lhs,
                                        basic_string_view rhs) -> bool {
     return lhs.compare(rhs) == 0;
   }
+  /// @param lhs The left-hand string view.
+  /// @param rhs The right-hand string view.
+  /// @return `true` if `lhs` and `rhs` are not equal.
   friend auto operator!=(basic_string_view lhs, basic_string_view rhs) -> bool {
     return lhs.compare(rhs) != 0;
   }
+  /// @param lhs The left-hand string view.
+  /// @param rhs The right-hand string view.
+  /// @return `true` if `lhs` is lexicographically less than `rhs`.
   friend auto operator<(basic_string_view lhs, basic_string_view rhs) -> bool {
     return lhs.compare(rhs) < 0;
   }
+  /// @param lhs The left-hand string view.
+  /// @param rhs The right-hand string view.
+  /// @return `true` if `lhs` is lexicographically less than or equal to
+  ///   `rhs`.
   friend auto operator<=(basic_string_view lhs, basic_string_view rhs) -> bool {
     return lhs.compare(rhs) <= 0;
   }
+  /// @param lhs The left-hand string view.
+  /// @param rhs The right-hand string view.
+  /// @return `true` if `lhs` is lexicographically greater than `rhs`.
   friend auto operator>(basic_string_view lhs, basic_string_view rhs) -> bool {
     return lhs.compare(rhs) > 0;
   }
+  /// @param lhs The left-hand string view.
+  /// @param rhs The right-hand string view.
+  /// @return `true` if `lhs` is lexicographically greater than or equal to
+  ///   `rhs`.
   friend auto operator>=(basic_string_view lhs, basic_string_view rhs) -> bool {
     return lhs.compare(rhs) >= 0;
   }
 };
+/// A `basic_string_view` specialized for `char`.
 using string_view = basic_string_view<char>;
 
 template <typename T> class basic_appender;
+/// A `basic_appender` specialized for `char`.
 using appender = basic_appender<char>;
 
 class context;
+/// The format context implementation used for output iterators other than
+/// `appender`, type-erasing the output iterator and character types.
 template <typename OutputIt, typename Char> class generic_context;
 template <typename Char> class parse_context;
 
 // Longer aliases for C++20 compatibility.
+/// Alias of `parse_context<Char>` kept for C++20 `std::format` compatibility.
 template <typename Char> using basic_format_parse_context = parse_context<Char>;
+/// Alias of `parse_context<char>` kept for C++20 `std::format` compatibility.
 using format_parse_context = parse_context<char>;
+/// Format context type for a given output iterator and character type,
+/// resolving to `context` when `OutputIt` is `appender` and to
+/// `generic_context<OutputIt, Char>` otherwise.
 template <typename OutputIt, typename Char>
 using basic_format_context =
     conditional_t<std::is_same<OutputIt, appender>::value, context,
                   generic_context<OutputIt, Char>>;
+/// Alias of `context` kept for C++20 `std::format` compatibility.
 using format_context = context;
 
+/// Format context type used by `fmt::format` overloads that write through a
+/// `back_insert_iterator`, resolving to `context` for `char` and to
+/// `generic_context<basic_appender<Char>, Char>` otherwise.
 template <typename Char>
 using buffered_context =
     conditional_t<std::is_same<Char, char>::value, context,
                   generic_context<basic_appender<Char>, Char>>;
 
+/// Detects whether `T` stores its elements contiguously in memory.
 template <typename T> struct is_contiguous : detail::is_contiguous<T> {};
 
 template <typename Context> class basic_format_arg;
@@ -634,51 +741,109 @@ template <typename Context> class basic_format_args;
 
 // A separate type would result in shorter symbols but break ABI compatibility
 // between clang and gcc on ARM (#1919).
+/// Alias of `basic_format_args<context>` used by the default format API.
 using format_args = basic_format_args<context>;
 
-// A formatter for objects of type T.
+/// A formatter for objects of type `T`.
 template <typename T, typename Char = char, typename Enable = void>
 struct formatter {
-  // A deleted default constructor indicates a disabled formatter.
+  /// Deleted to indicate that this formatter is disabled by default; a
+  /// specialization must define a usable default constructor to enable
+  /// formatting for a given `T`.
   formatter() = delete;
 };
 
+/// Detects whether formatting an object of type `T` requires locking, e.g.
+/// because it accesses global state such as the current locale.
 template <typename T, typename Enable = void>
 struct locking : std::false_type {};
 
 /// Reports a format error at compile time or, via a `format_error` exception,
 /// at runtime.
+/// @param message The error message to report.
 // This function is intentionally not constexpr to give a compile-time error.
 FMT_NORETURN FMT_API void report_error(const char* message);
 
+/// The presentation type of a format specifier, encoding which of the
+/// mutually exclusive type letters (e.g. 'd', 'x', 'f', 's') was used.
+/// Enumerators for unrelated categories (integral/character, string/pointer,
+/// floating-point) intentionally share numeric values because at most one
+/// category applies to a given argument type.
 enum class presentation_type : unsigned char {
   // Common specifiers:
+  /// No presentation type specified; the default for the argument type is
+  /// used.
   none = 0,
+  /// Debug presentation ('?').
   debug = 1,   // '?'
+  /// String presentation ('s') for strings and bools.
   string = 2,  // 's' (string, bool)
 
   // Integral, bool and character specifiers:
+  /// Decimal presentation ('d').
   dec = 3,  // 'd'
+  /// Hexadecimal presentation ('x' or 'X').
   hex,      // 'x' or 'X'
+  /// Octal presentation ('o').
   oct,      // 'o'
+  /// Binary presentation ('b' or 'B').
   bin,      // 'b' or 'B'
+  /// Character presentation ('c').
   chr,      // 'c'
 
   // String and pointer specifiers:
+  /// Pointer presentation ('p').
   pointer = 3,  // 'p'
 
   // Floating-point specifiers:
+  /// Exponential (scientific) presentation ('e' or 'E').
   exp = 1,  // 'e' or 'E' (1 since there is no FP debug presentation)
+  /// Fixed-point presentation ('f' or 'F').
   fixed,    // 'f' or 'F'
+  /// General presentation ('g' or 'G'), choosing between fixed and
+  /// exponential based on the value and precision.
   general,  // 'g' or 'G'
+  /// Hexadecimal floating-point presentation ('a' or 'A').
   hexfloat  // 'a' or 'A'
 };
 
-enum class align { none, left, right, center, numeric };
-enum class sign { none, minus, plus, space };
-enum class arg_id_kind { none, index, name };
+/// The alignment of a formatted value within its field width.
+enum class align {
+  /// No alignment specified; the default for the argument type is used.
+  none,
+  /// Left alignment ('<').
+  left,
+  /// Right alignment ('>').
+  right,
+  /// Center alignment ('^').
+  center,
+  /// Numeric alignment ('='), padding after the sign and base prefix.
+  numeric
+};
+/// The sign specifier controlling how the sign of a numeric value is
+/// formatted.
+enum class sign {
+  /// No sign specifier given; the default for the argument type is used.
+  none,
+  /// Show a sign only for negative numbers ('-').
+  minus,
+  /// Always show a sign ('+').
+  plus,
+  /// Use a space for the sign of non-negative numbers (' ').
+  space
+};
+/// The kind of dynamic argument, if any, used to supply a field width or
+/// precision.
+enum class arg_id_kind {
+  /// No dynamic argument is used.
+  none,
+  /// The dynamic argument is identified by its positional index.
+  index,
+  /// The dynamic argument is identified by its name.
+  name
+};
 
-// Basic format specifiers for built-in and string types.
+/// Basic format specifiers for built-in and string types.
 class basic_specs {
  private:
   // Data is arranged as follows:
@@ -729,82 +894,126 @@ class basic_specs {
   }
 
  public:
+  /// Returns the presentation type.
+  /// @return The presentation type.
   constexpr auto type() const -> presentation_type {
     return static_cast<presentation_type>(data_ & type_mask);
   }
+  /// Sets the presentation type.
+  /// @param t The presentation type to set.
   FMT_CONSTEXPR void set_type(presentation_type t) {
     data_ = (data_ & ~type_mask) | unsigned(t);
   }
 
+  /// Returns the alignment.
+  /// @return The alignment.
   constexpr auto align() const -> align {
     return static_cast<fmt::align>((data_ & align_mask) >> align_shift);
   }
+  /// Sets the alignment.
+  /// @param a The alignment to set.
   FMT_CONSTEXPR void set_align(fmt::align a) {
     data_ = (data_ & ~align_mask) | (unsigned(a) << align_shift);
   }
 
+  /// Returns the kind of dynamic width argument, if any.
+  /// @return The dynamic width argument kind.
   constexpr auto dynamic_width() const -> arg_id_kind {
     return static_cast<arg_id_kind>((data_ & width_mask) >> width_shift);
   }
+  /// Sets the kind of dynamic width argument.
+  /// @param w The dynamic width argument kind to set.
   FMT_CONSTEXPR void set_dynamic_width(arg_id_kind w) {
     data_ = (data_ & ~width_mask) | (unsigned(w) << width_shift);
   }
 
+  /// Returns the kind of dynamic precision argument, if any.
+  /// @return The dynamic precision argument kind.
   FMT_CONSTEXPR auto dynamic_precision() const -> arg_id_kind {
     return static_cast<arg_id_kind>((data_ & precision_mask) >>
                                     precision_shift);
   }
+  /// Sets the kind of dynamic precision argument.
+  /// @param p The dynamic precision argument kind to set.
   FMT_CONSTEXPR void set_dynamic_precision(arg_id_kind p) {
     data_ = (data_ & ~precision_mask) | (unsigned(p) << precision_shift);
   }
 
+  /// Returns `true` if the width or precision is a dynamic argument.
+  /// @return `true` if the width or precision is a dynamic argument.
   constexpr auto dynamic() const -> bool {
     return (data_ & (width_mask | precision_mask)) != 0;
   }
 
+  /// Returns the sign specifier.
+  /// @return The sign specifier.
   constexpr auto sign() const -> sign {
     return static_cast<fmt::sign>((data_ & sign_mask) >> sign_shift);
   }
+  /// Sets the sign specifier.
+  /// @param s The sign specifier to set.
   FMT_CONSTEXPR void set_sign(fmt::sign s) {
     data_ = (data_ & ~sign_mask) | (unsigned(s) << sign_shift);
   }
 
+  /// Returns `true` if the uppercase specifier is set.
+  /// @return `true` if the uppercase specifier is set.
   constexpr auto upper() const -> bool { return (data_ & uppercase_mask) != 0; }
+  /// Sets the uppercase specifier.
   FMT_CONSTEXPR void set_upper() { data_ |= uppercase_mask; }
 
+  /// Returns `true` if the alternate form specifier ('#') is set.
+  /// @return `true` if the alternate form specifier is set.
   constexpr auto alt() const -> bool { return (data_ & alternate_mask) != 0; }
+  /// Sets the alternate form specifier ('#').
   FMT_CONSTEXPR void set_alt() { data_ |= alternate_mask; }
+  /// Clears the alternate form specifier ('#').
   FMT_CONSTEXPR void clear_alt() { data_ &= ~alternate_mask; }
 
+  /// Returns `true` if the localized specifier ('L') is set.
+  /// @return `true` if the localized specifier is set.
   constexpr auto localized() const -> bool {
     return (data_ & localized_mask) != 0;
   }
+  /// Sets the localized specifier ('L').
   FMT_CONSTEXPR void set_localized() { data_ |= localized_mask; }
 
+  /// Returns the size of the fill string.
+  /// @return The size of the fill string.
   constexpr auto fill_size() const -> size_t {
     return (data_ & fill_size_mask) >> fill_size_shift;
   }
 
+  /// Returns a pointer to the fill string.
+  /// @return A pointer to the fill string.
   template <typename Char, FMT_ENABLE_IF(std::is_same<Char, char>::value)>
   constexpr auto fill() const -> const Char* {
     return fill_data_;
   }
+  /// Returns `nullptr` since the fill string is only stored for `char`.
+  /// @return `nullptr`.
   template <typename Char, FMT_ENABLE_IF(!std::is_same<Char, char>::value)>
   constexpr auto fill() const -> const Char* {
     return nullptr;
   }
 
+  /// Returns the fill string packed into a single code unit.
+  /// @return The fill string packed into a single code unit.
   template <typename Char> constexpr auto fill_unit() const -> Char {
     using uchar = unsigned char;
     return Char(uchar(fill_data_[0]) | uchar(fill_data_[1]) << 8 |
                 uchar(fill_data_[2]) << 16);
   }
 
+  /// Sets the fill character.
+  /// @param c The fill character to set.
   FMT_CONSTEXPR void set_fill(char c) {
     fill_data_[0] = c;
     set_fill_size(1);
   }
 
+  /// Sets the fill string.
+  /// @param s The fill string to set.
   template <typename Char>
   FMT_CONSTEXPR void set_fill(basic_string_view<Char> s) {
     auto size = s.size();
@@ -820,6 +1029,8 @@ class basic_specs {
     for (size_t i = 0; i < size; ++i) fill_data_[i & 3] = char(s[i]);
   }
 
+  /// Copies the fill string from `specs`.
+  /// @param specs The specifiers to copy the fill string from.
   FMT_CONSTEXPR void copy_fill_from(const basic_specs& specs) {
     set_fill_size(specs.fill_size());
     for (size_t i = 0; i < max_fill_size; ++i)
@@ -827,11 +1038,15 @@ class basic_specs {
   }
 };
 
-// Format specifiers for built-in and string types.
+/// Format specifiers for built-in and string types.
 struct format_specs : basic_specs {
+  /// The minimum field width.
   int width;
+  /// The precision for floating-point, string, and other types that support
+  /// it, or -1 if not set.
   int precision;
 
+  /// Constructs a `format_specs` with default width and precision.
   constexpr format_specs() : width(0), precision(-1) {}
 };
 
@@ -849,27 +1064,36 @@ template <typename Char = char> class parse_context {
   FMT_CONSTEXPR void do_check_arg_id(int arg_id);
 
  public:
+  /// The character type used by the format string.
   using char_type = Char;
+  /// An iterator over the format string range being parsed.
   using iterator = const Char*;
 
+  /// Constructs a `parse_context` for `fmt`.
+  /// @param fmt The format string range to parse.
+  /// @param next_arg_id The initial next automatic argument index.
   constexpr explicit parse_context(basic_string_view<Char> fmt,
                                    int next_arg_id = 0)
       : fmt_(fmt), next_arg_id_(next_arg_id) {}
 
   /// Returns an iterator to the beginning of the format string range being
   /// parsed.
+  /// @return An iterator to the beginning of the format string range.
   constexpr auto begin() const noexcept -> iterator { return fmt_.begin(); }
 
   /// Returns an iterator past the end of the format string range being parsed.
+  /// @return An iterator past the end of the format string range.
   constexpr auto end() const noexcept -> iterator { return fmt_.end(); }
 
   /// Advances the begin iterator to `it`.
+  /// @param it The new begin iterator.
   FMT_CONSTEXPR void advance_to(iterator it) {
     fmt_.remove_prefix(detail::to_unsigned(it - begin()));
   }
 
   /// Reports an error if using the manual argument indexing; otherwise returns
   /// the next argument index and switches to the automatic indexing.
+  /// @return The next argument index.
   FMT_CONSTEXPR auto next_arg_id() -> int {
     if (next_arg_id_ < 0) {
       report_error("cannot switch from manual to automatic argument indexing");
@@ -882,6 +1106,7 @@ template <typename Char = char> class parse_context {
 
   /// Reports an error if using the automatic argument indexing; otherwise
   /// switches to the manual indexing.
+  /// @param id The argument index to switch to.
   FMT_CONSTEXPR void check_arg_id(int id) {
     if (next_arg_id_ > 0) {
       report_error("cannot switch from automatic to manual argument indexing");
@@ -890,9 +1115,14 @@ template <typename Char = char> class parse_context {
     next_arg_id_ = -1;
     do_check_arg_id(id);
   }
-  FMT_CONSTEXPR void check_arg_id(basic_string_view<Char>) {
+  /// Switches to the manual argument indexing for a named argument.
+  /// @param id The name of the argument to switch to.
+  FMT_CONSTEXPR void check_arg_id([[maybe_unused]] basic_string_view<Char> id) {
     next_arg_id_ = -1;
   }
+  /// Checks that the dynamic format specification argument with the given id
+  /// is valid.
+  /// @param arg_id The argument index to check.
   FMT_CONSTEXPR void check_dynamic_spec(int arg_id);
 };
 
@@ -900,28 +1130,36 @@ template <typename Char = char> class parse_context {
 #  define FMT_USE_LOCALE (FMT_OPTIMIZE_SIZE <= 1)
 #endif
 
-// A type-erased reference to std::locale to avoid the heavy <locale> include.
+/// A type-erased reference to std::locale to avoid the heavy <locale> include.
 class locale_ref {
 #if FMT_USE_LOCALE
  private:
   const void* locale_;  // A type-erased pointer to std::locale.
 
  public:
+  /// Constructs a `locale_ref` that does not refer to any locale.
   constexpr locale_ref() : locale_(nullptr) {}
 
+  /// Constructs a `locale_ref` that refers to `loc`.
+  /// @param loc The locale to reference.
   template <typename Locale, FMT_ENABLE_IF(sizeof(Locale::collate) != 0)>
   locale_ref(const Locale& loc) : locale_(&loc) {
     // Check if std::isalpha is found via ADL to reduce the chance of misuse.
     detail::ignore_unused(sizeof(isalpha('x', loc)));
   }
 
+  /// Returns `true` if this object refers to a locale.
+  /// @return `true` if this object refers to a locale.
   inline explicit operator bool() const noexcept { return locale_ != nullptr; }
 #else
  public:
+  /// Returns `true` if this object refers to a locale.
   inline explicit operator bool() const noexcept { return false; }
 #endif  // FMT_USE_LOCALE
 
  public:
+  /// Returns the referenced locale cast to `Locale`.
+  /// @return The referenced locale.
   template <typename Locale> auto get() const -> Locale;
 };
 
@@ -2417,6 +2655,8 @@ inline void vprint_mojibake(FILE*, string_view, const format_args&, bool) {}
 
 // The main public API.
 
+/// An argument bound to a name, as returned by `fmt::arg`, that lets a
+/// format string refer to it by name instead of by position.
 template <typename T, typename Char = char>
 using named_arg = detail::named_arg<T, Char>;
 
@@ -2430,6 +2670,9 @@ FMT_CONSTEXPR void parse_context<Char>::do_check_arg_id(int arg_id) {
   }
 }
 
+/// Checks that the dynamic format specification argument with the given id
+/// is valid.
+/// @param arg_id The argument index to check.
 template <typename Char>
 FMT_CONSTEXPR void parse_context<Char>::check_dynamic_spec(int arg_id) {
   using detail::compile_parse_context;
@@ -2439,28 +2682,46 @@ FMT_CONSTEXPR void parse_context<Char>::check_dynamic_spec(int arg_id) {
 
 FMT_BEGIN_EXPORT
 
-// An output iterator that appends to a buffer. It is used instead of
-// back_insert_iterator to reduce symbol sizes and avoid <iterator> dependency.
+/// An output iterator that appends to a buffer. It is used instead of
+/// `back_insert_iterator` to reduce symbol sizes and avoid the `<iterator>`
+/// dependency.
 template <typename T> class basic_appender {
  protected:
+  /// The buffer this appender writes to.
   detail::buffer<T>* container;
 
  public:
+  /// The type of the buffer this appender writes to.
   using container_type = detail::buffer<T>;
 
+  /// Constructs a `basic_appender` that appends to `buf`.
+  /// @param buf The buffer to append to.
   constexpr basic_appender(detail::buffer<T>& buf) : container(&buf) {}
 
+  /// Appends `c` to the buffer.
+  /// @param c The value to append.
+  /// @return A reference to this appender.
   FMT_CONSTEXPR auto operator=(T c) -> basic_appender& {
     container->push_back(c);
     return *this;
   }
+  /// Returns a reference to this appender.
+  /// @return A reference to this appender.
   FMT_CONSTEXPR auto operator*() -> basic_appender& { return *this; }
+  /// Returns a reference to this appender.
+  /// @return A reference to this appender.
   FMT_CONSTEXPR auto operator++() -> basic_appender& { return *this; }
-  FMT_CONSTEXPR auto operator++(int) -> basic_appender { return *this; }
+  /// Returns a copy of this appender.
+  /// @param unused Unused; distinguishes the postfix from the prefix
+  ///               increment operator.
+  /// @return A copy of this appender.
+  FMT_CONSTEXPR auto operator++([[maybe_unused]] int unused) -> basic_appender {
+    return *this;
+  }
 };
 
-// A formatting argument. Context is a template parameter for the compiled API
-// where output can be unbuffered.
+/// A formatting argument. `Context` is a template parameter for the compiled
+/// API where output can be unbuffered.
 template <typename Context> class basic_format_arg {
  private:
   detail::value<Context> value_;
@@ -2471,34 +2732,54 @@ template <typename Context> class basic_format_arg {
   using char_type = typename Context::char_type;
 
  public:
+  /// A type-erased handle to a custom (user-defined) formatting argument.
   class handle {
    private:
     detail::custom_value<Context> custom_;
 
    public:
+    /// Constructs a `handle` that refers to `custom`.
+    /// @param custom The type-erased custom value to reference.
     explicit handle(detail::custom_value<Context> custom) : custom_(custom) {}
 
+    /// Formats the referenced custom value.
+    /// @param parse_ctx The parse context used to parse the format
+    ///                   specification.
+    /// @param ctx The format context to write the formatted output to.
     void format(parse_context<char_type>& parse_ctx, Context& ctx) const {
       custom_.format(custom_.value, parse_ctx, ctx);
     }
   };
 
+  /// Constructs an empty `basic_format_arg` that holds no value.
   constexpr basic_format_arg() : type_(detail::type::none_type) {}
+  /// Constructs a `basic_format_arg` that holds named argument metadata.
+  /// @param args Pointer to the array of named argument descriptors.
+  /// @param size The number of elements in `args`.
   basic_format_arg(const detail::named_arg_info<char_type>* args, size_t size)
       : value_(args, size) {}
+  /// Constructs a `basic_format_arg` that holds `val`.
+  /// @param val The value to store in this argument.
   template <typename T>
   basic_format_arg(T&& val)
       : value_(val), type_(detail::stored_type_constant<T, Context>::value) {}
 
+  /// Returns `true` if this argument holds a value.
+  /// @return `true` if this argument holds a value.
   constexpr explicit operator bool() const noexcept {
     return type_ != detail::type::none_type;
   }
+  /// Returns the type of the stored value.
+  /// @return The type of the stored value.
   auto type() const -> detail::type { return type_; }
 
   /**
    * Visits an argument dispatching to the appropriate visit method based on
    * the argument type. For example, if the argument type is `double` then
    * `vis(value)` will be called with the value of type `double`.
+   *
+   * @param vis The visitor to dispatch to.
+   * @return The result of calling `vis` with the stored value.
    */
   template <typename Visitor>
   FMT_CONSTEXPR FMT_INLINE auto visit(Visitor&& vis) const -> decltype(vis(0)) {
@@ -2524,6 +2805,17 @@ template <typename Context> class basic_format_arg {
     return vis(monostate());
   }
 
+  /**
+   * Formats the argument if it holds a custom (user-defined) type.
+   *
+   * @param parse_begin The position in the format string to resume parsing
+   *                     the format specification from.
+   * @param parse_ctx The parse context used to parse the format
+   *                   specification.
+   * @param ctx The format context to write the formatted output to.
+   * @return `true` if the argument holds a custom type and was formatted,
+   *         `false` otherwise.
+   */
   auto format_custom(const char_type* parse_begin,
                      parse_context<char_type>& parse_ctx, Context& ctx)
       -> bool {
@@ -2555,7 +2847,9 @@ template <typename Context> class basic_format_args {
     // locality and reduce compiled code size since storing larger objects
     // may require more code (at least on x86-64) even if the same amount of
     // data is actually copied to stack. It saves ~10% on the bloat test.
+    /// Packed argument values, used when `is_packed()` returns true.
     const detail::value<Context>* values_;
+    /// Type-erased arguments, used when `is_packed()` returns false.
     const basic_format_arg<Context>* args_;
   };
 
@@ -2577,11 +2871,14 @@ template <typename Context> class basic_format_args {
       detail::format_arg_store<Context, NUM_ARGS, NUM_NAMED_ARGS, DESC>;
 
  public:
+  /// The type of a single type-erased formatting argument.
   using format_arg = basic_format_arg<Context>;
 
+  /// Constructs an empty `basic_format_args` object with no arguments.
   constexpr basic_format_args() : desc_(0), args_(nullptr) {}
 
   /// Constructs a `basic_format_args` object from `format_arg_store`.
+  /// @param s The argument store to reference.
   template <int NUM_ARGS, int NUM_NAMED_ARGS, ullong DESC,
             FMT_ENABLE_IF(NUM_ARGS <= detail::max_packed_args)>
   constexpr FMT_ALWAYS_INLINE basic_format_args(
@@ -2589,6 +2886,8 @@ template <typename Context> class basic_format_args {
       : desc_(DESC | (NUM_NAMED_ARGS != 0 ? +detail::has_named_args_bit : 0)),
         values_(s.args) {}
 
+  /// Constructs a `basic_format_args` object from `format_arg_store`.
+  /// @param s The argument store to reference.
   template <int NUM_ARGS, int NUM_NAMED_ARGS, ullong DESC,
             FMT_ENABLE_IF(NUM_ARGS > detail::max_packed_args)>
   constexpr basic_format_args(const store<NUM_ARGS, NUM_NAMED_ARGS, DESC>& s)
@@ -2596,6 +2895,9 @@ template <typename Context> class basic_format_args {
         args_(s.args) {}
 
   /// Constructs a `basic_format_args` object from a dynamic list of arguments.
+  /// @param args Pointer to the array of type-erased arguments.
+  /// @param count The number of arguments in `args`.
+  /// @param has_named Whether `args` includes named arguments.
   constexpr basic_format_args(const format_arg* args, int count,
                               bool has_named = false)
       : desc_(detail::is_unpacked_bit | detail::to_unsigned(count) |
@@ -2603,6 +2905,9 @@ template <typename Context> class basic_format_args {
         args_(args) {}
 
   /// Returns the argument with the specified id.
+  /// @param id The id of the argument to return.
+  /// @return The argument with id `id`, or an empty argument if there is no
+  ///         such argument.
   FMT_CONSTEXPR auto get(int id) const -> format_arg {
     auto arg = format_arg();
     if (!is_packed()) {
@@ -2615,12 +2920,20 @@ template <typename Context> class basic_format_args {
     return arg;
   }
 
+  /// Returns the named argument with the specified name.
+  /// @param name The name of the argument to return.
+  /// @return The argument named `name`, or an empty argument if there is no
+  ///         such argument.
   template <typename Char>
   auto get(basic_string_view<Char> name) const -> format_arg {
     int id = get_id(name);
     return id >= 0 ? get(id) : format_arg();
   }
 
+  /// Returns the id of the named argument with the specified name.
+  /// @param name The name of the argument to look up.
+  /// @return The id of the argument named `name`, or -1 if there is no such
+  ///         argument.
   template <typename Char>
   FMT_CONSTEXPR auto get_id(basic_string_view<Char> name) const -> int {
     if (!has_named_args()) return -1;
@@ -2632,13 +2945,15 @@ template <typename Context> class basic_format_args {
     return -1;
   }
 
+  /// Returns the number of arguments.
+  /// @return The number of arguments.
   auto max_size() const -> int {
     return int(is_packed() ? ullong(detail::max_packed_args)
                            : desc_ & ~detail::is_unpacked_bit);
   }
 };
 
-// A formatting context.
+/// A formatting context.
 class context {
  private:
   appender out_;
@@ -2646,38 +2961,76 @@ class context {
   FMT_NO_UNIQUE_ADDRESS locale_ref loc_;
 
  public:
-  using char_type = char;  ///< The character type for the output.
+  /// The character type for the output.
+  using char_type = char;
+  /// The type of an iterator into the output range.
   using iterator = appender;
+  /// The type of a single type-erased formatting argument.
   using format_arg = basic_format_arg<context>;
-  enum { builtin_types = FMT_BUILTIN_TYPES };
+  /// The bitmask of argument types this context can format without falling
+  /// back to the unpacked representation.
+  enum {
+    builtin_types = FMT_BUILTIN_TYPES  ///< The bitmask value itself.
+  };
 
   /// Constructs a `context` object. References to the arguments are stored
   /// in the object so make sure they have appropriate lifetimes.
+  /// @param out The output iterator to write to.
+  /// @param args The type-erased arguments to format.
+  /// @param loc The locale to use for locale-sensitive formatting.
   constexpr context(iterator out, format_args args, locale_ref loc = {})
       : out_(out), args_(args), loc_(loc) {}
-  context(context&&) = default;
-  context(const context&) = delete;
-  void operator=(const context&) = delete;
+  /// Move-constructs a `context` object.
+  /// @param other The context to move from.
+  context(context&& other) = default;
+  /// Copy construction is disabled; `context` references its arguments and
+  /// is not meant to be duplicated.
+  /// @param other The context that would have been copied from.
+  context(const context& other) = delete;
+  /// Copy assignment is disabled; `context` references its arguments and is
+  /// not meant to be duplicated.
+  /// @param other The context that would have been assigned from.
+  void operator=(const context& other) = delete;
 
+  /// Returns the argument with the specified id.
+  /// @param id The id of the argument to return.
+  /// @return The argument with id `id`.
   FMT_CONSTEXPR auto arg(int id) const -> format_arg { return args_.get(id); }
+  /// Returns the named argument with the specified name.
+  /// @param name The name of the argument to return.
+  /// @return The argument named `name`.
   inline auto arg(string_view name) const -> format_arg {
     return args_.get(name);
   }
+  /// Returns the id of the named argument with the specified name.
+  /// @param name The name of the argument to look up.
+  /// @return The id of the argument named `name`, or -1 if there is no such
+  ///         argument.
   FMT_CONSTEXPR auto arg_id(string_view name) const -> int {
     return args_.get_id(name);
   }
+  /// Returns the type-erased arguments being formatted.
+  /// @return A reference to the arguments being formatted.
   auto args() const -> const format_args& { return args_; }
 
-  // Returns an iterator to the beginning of the output range.
+  /// Returns an iterator to the beginning of the output range.
+  /// @return An iterator to the beginning of the output range.
   constexpr auto out() const -> iterator { return out_; }
 
-  // Advances the begin iterator to `it`.
-  FMT_CONSTEXPR void advance_to(iterator) {}
+  /// Advances the begin iterator to `it`. This is a no-op since `context`
+  /// does not track a begin iterator separately from `out_`.
+  /// @param it The new begin iterator (unused).
+  FMT_CONSTEXPR void advance_to([[maybe_unused]] iterator it) {}
 
+  /// Returns the locale associated with this context.
+  /// @return The locale associated with this context.
   constexpr auto locale() const -> locale_ref { return loc_; }
 };
 
+/// A format string that skips compile-time checks and is validated at
+/// runtime instead, as returned by `runtime`.
 template <typename Char = char> struct runtime_format_string {
+  /// The underlying format string.
   basic_string_view<Char> str;
 };
 
@@ -2688,6 +3041,9 @@ template <typename Char = char> struct runtime_format_string {
  *
  *     // Check format string at runtime instead of compile-time.
  *     fmt::print(fmt::runtime("{:d}"), "I am not a number");
+ *
+ * @param s The format string to check at runtime.
+ * @return A `runtime_format_string` object wrapping `s`.
  */
 inline auto runtime(string_view s) -> runtime_format_string<> { return {{s}}; }
 
@@ -2705,9 +3061,17 @@ template <typename... T> struct fstring {
   using arg_pack = detail::arg_pack<T...>;
 
  public:
+  /// The underlying format string.
   string_view str;
+  /// Alias for this type, used by `format_string` to prevent type deduction.
   using t = fstring;
 
+  /**
+   * Constructs a format string from a string literal, checking at compile
+   * time that it is valid for the argument types `T`.
+   *
+   * @param s The format string literal.
+   */
   // Reports a compile-time error if S is not a valid format string for T.
   template <size_t N>
   FMT_CONSTEVAL FMT_ALWAYS_INLINE fstring(const char (&s)[N]) : str(s, N - 1) {
@@ -2720,6 +3084,12 @@ template <typename... T> struct fstring {
     constexpr bool unused = detail::enforce_compile_checks<sizeof(s) != 0>();
     (void)unused;
   }
+  /**
+   * Constructs a format string from an object convertible to `string_view`,
+   * checking at compile time that it is valid for the argument types `T`.
+   *
+   * @param s The format string.
+   */
   template <typename S,
             FMT_ENABLE_IF(std::is_convertible<const S&, string_view>::value)>
   FMT_CONSTEVAL FMT_ALWAYS_INLINE fstring(const S& s) : str(s) {
@@ -2728,32 +3098,57 @@ template <typename... T> struct fstring {
     constexpr bool unused = detail::enforce_compile_checks<sizeof(s) != 0>();
     (void)unused;
   }
+  /**
+   * Constructs a format string from a compile-time string type, checking
+   * that it is valid for the argument types `T`.
+   *
+   * @param s The compile-time string.
+   */
   template <typename S,
             FMT_ENABLE_IF(std::is_base_of<detail::compile_string, S>::value&&
                               std::is_same<typename S::char_type, char>::value)>
-  FMT_ALWAYS_INLINE fstring(const S&) : str(S()) {
+  FMT_ALWAYS_INLINE fstring(const S& s) : str(S()) {
+    detail::ignore_unused(s);
     FMT_CONSTEXPR auto sv = string_view(S());
     FMT_CONSTEXPR int x = (parse_format_string(sv, checker(sv, arg_pack())), 0);
     detail::ignore_unused(x);
   }
+  /**
+   * Constructs a format string from a runtime format string, skipping the
+   * compile-time check.
+   *
+   * @param fmt The runtime format string.
+   */
   fstring(runtime_format_string<> fmt) : str(fmt.str) {}
 
+  /// Deprecated conversion to `string_view`; use `get` instead.
+  /// @return The underlying format string.
   FMT_DEPRECATED operator const string_view&() const { return str; }
+  /**
+   * Returns the underlying format string.
+   *
+   * @return The underlying format string.
+   */
   auto get() const -> string_view { return str; }
 };
 
+/// A format string that is validated at compile time.
 template <typename... T> using format_string = typename fstring<T...>::t;
 
+/// A trait indicating whether `T` can be formatted with character type
+/// `Char`.
 template <typename T, typename Char = char>
 using is_formattable = bool_constant<!std::is_same<
     detail::mapped_t<conditional_t<std::is_void<T>::value, int*, T>, Char>,
     void>::value>;
 #if defined(__cpp_concepts) && __cpp_concepts >= 201907L
+/// A concept satisfied by types that can be formatted with character type
+/// `Char`.
 template <typename T, typename Char = char>
 concept formattable = is_formattable<remove_reference_t<T>, Char>::value;
 #endif
 
-// A formatter specialization for natively supported types.
+/// A formatter specialization for natively supported types.
 template <typename T, typename Char>
 struct formatter<T, Char,
                  enable_if_t<detail::type_constant<T, Char>::value !=
@@ -2765,9 +3160,14 @@ struct formatter<T, Char,
  * Constructs an object that stores references to arguments and can be
  * implicitly converted to `format_args`. `Context` can be omitted in which case
  * it defaults to `context`. See `arg` for lifetime considerations.
+ *
+ * Arguments are taken by lvalue references to avoid some lifetime issues,
+ * e.g. `auto args = make_format_args(std::string());`.
+ *
+ * @param args The arguments to store references to.
+ * @return An object storing references to `args` that converts to
+ *         `format_args`.
  */
-// Take arguments by lvalue references to avoid some lifetime issues, e.g.
-//   auto args = make_format_args(std::string());
 template <typename Context = context, typename... T,
           int NUM_ARGS = int(sizeof...(T)),
           int NUM_NAMED_ARGS = detail::count_named_args<T...>(),
@@ -2777,6 +3177,7 @@ constexpr FMT_ALWAYS_INLINE auto make_format_args(T&... args)
   return {{args...}};
 }
 
+/// The type returned by `make_format_args` for the default `context`.
 template <typename... T>
 using vargs =
     detail::format_arg_store<context, int(sizeof...(T)),
@@ -2794,17 +3195,29 @@ using vargs =
  * Named arguments passed with `fmt::arg` are not supported
  * in compile-time checks, but `"answer"_a=42` are compile-time checked in
  * sufficiently new compilers. See `operator""_a()`.
+ *
+ * @param name The name of the argument.
+ * @param arg The argument value.
+ * @return A named argument wrapping `arg` under `name`.
  */
 template <typename T>
 inline auto arg(const char* name, const T& arg) -> named_arg<T> {
   return {name, arg};
 }
 
-/// Formats a string and writes the output to `out`.
+/**
+ * Formats a string and writes the output to `out`.
+ *
+ * @deprecated Passing `out` as a forwarding reference is deprecated.
+ *
+ * @param out The output iterator to write to.
+ * @param fmt The format string.
+ * @param args The type-erased arguments to format.
+ * @return An iterator past the end of the output range.
+ */
 template <typename OutputIt,
           FMT_ENABLE_IF(detail::is_output_iterator<remove_cvref_t<OutputIt>,
                                                    char>::value)>
-// DEPRECATED! Passing out as a forwarding reference.
 auto vformat_to(OutputIt&& out, string_view fmt, format_args args)
     -> remove_cvref_t<OutputIt> {
   auto&& buf = detail::get_buffer<char>(out);
@@ -2821,6 +3234,11 @@ auto vformat_to(OutputIt&& out, string_view fmt, format_args args)
  *
  *     auto out = std::vector<char>();
  *     fmt::format_to(std::back_inserter(out), "{}", 42);
+ *
+ * @param out The output iterator to write to.
+ * @param fmt The format string.
+ * @param args The arguments to format.
+ * @return An iterator past the end of the output range.
  */
 template <typename OutputIt, typename... T,
           FMT_ENABLE_IF(detail::is_output_iterator<remove_cvref_t<OutputIt>,
@@ -2830,11 +3248,25 @@ FMT_INLINE auto format_to(OutputIt&& out, format_string<T...> fmt, T&&... args)
   return vformat_to(out, fmt.str, vargs<T...>{{args...}});
 }
 
+/// The result of `format_to_n`.
 template <typename OutputIt> struct format_to_n_result {
   OutputIt out;  ///< Iterator past the end of the output range.
   size_t size;   ///< Total (not truncated) output size.
 };
 
+/**
+ * Formats `args` according to specifications in `fmt`, writes up to `n`
+ * characters of the result to the output iterator `out` and returns the
+ * total (not truncated) output size and the iterator past the end of the
+ * output range.
+ *
+ * @param out The output iterator to write to.
+ * @param n The maximum number of characters to write.
+ * @param fmt The format string.
+ * @param args The type-erased arguments to format.
+ * @return The total (not truncated) output size and the iterator past the
+ *         end of the output range.
+ */
 template <typename OutputIt, typename... T,
           FMT_ENABLE_IF(detail::is_output_iterator<OutputIt, char>::value)>
 auto vformat_to_n(OutputIt out, size_t n, string_view fmt, format_args args)
@@ -2850,6 +3282,13 @@ auto vformat_to_n(OutputIt out, size_t n, string_view fmt, format_args args)
  * characters of the result to the output iterator `out` and returns the total
  * (not truncated) output size and the iterator past the end of the output
  * range. `format_to_n` does not append a terminating null character.
+ *
+ * @param out The output iterator to write to.
+ * @param n The maximum number of characters to write.
+ * @param fmt The format string.
+ * @param args The arguments to format.
+ * @return The total (not truncated) output size and the iterator past the
+ *         end of the output range.
  */
 template <typename OutputIt, typename... T,
           FMT_ENABLE_IF(detail::is_output_iterator<OutputIt, char>::value)>
@@ -2858,10 +3297,16 @@ FMT_INLINE auto format_to_n(OutputIt out, size_t n, format_string<T...> fmt,
   return vformat_to_n(out, n, fmt.str, vargs<T...>{{args...}});
 }
 
+/// The result of `format_to` writing into a fixed-size character array.
 struct format_to_result {
   char* out;       ///< Pointer to just after the last successful write.
   bool truncated;  ///< Specifies if the output was truncated.
 
+  /**
+   * Converts to a pointer to just after the last successful write.
+   *
+   * @return A pointer to just after the last successful write.
+   */
   FMT_CONSTEXPR operator char*() const {
     // Report truncation to prevent silent data loss.
     if (truncated) report_error("output is truncated");
@@ -2869,6 +3314,18 @@ struct format_to_result {
   }
 };
 
+/**
+ * Formats `args` according to specifications in `fmt` and writes the result
+ * into the fixed-size character array `out`, truncating if it does not fit.
+ *
+ * @deprecated This overload is deprecated.
+ *
+ * @param out The fixed-size character array to write to.
+ * @param fmt The format string.
+ * @param args The type-erased arguments to format.
+ * @return The pointer past the end of the write and whether it was
+ *         truncated.
+ */
 template <size_t N>
 FMT_DEPRECATED auto vformat_to(char (&out)[N], string_view fmt,
                                format_args args) -> format_to_result {
@@ -2876,6 +3333,16 @@ FMT_DEPRECATED auto vformat_to(char (&out)[N], string_view fmt,
   return {result.out, result.size > N};
 }
 
+/**
+ * Formats `args` according to specifications in `fmt` and writes the result
+ * into the fixed-size character array `out`, truncating if it does not fit.
+ *
+ * @param out The fixed-size character array to write to.
+ * @param fmt The format string.
+ * @param args The arguments to format.
+ * @return The pointer past the end of the write and whether it was
+ *         truncated.
+ */
 template <size_t N, typename... T>
 FMT_INLINE auto format_to(char (&out)[N], format_string<T...> fmt, T&&... args)
     -> format_to_result {
@@ -2883,7 +3350,13 @@ FMT_INLINE auto format_to(char (&out)[N], format_string<T...> fmt, T&&... args)
   return {result.out, result.size > N};
 }
 
-/// Returns the number of chars in the output of `format(fmt, args...)`.
+/**
+ * Returns the number of chars in the output of `format(fmt, args...)`.
+ *
+ * @param fmt The format string.
+ * @param args The arguments to format.
+ * @return The number of chars in the output of `format(fmt, args...)`.
+ */
 template <typename... T>
 FMT_NODISCARD FMT_INLINE auto formatted_size(format_string<T...> fmt,
                                              T&&... args) -> size_t {
@@ -2892,9 +3365,28 @@ FMT_NODISCARD FMT_INLINE auto formatted_size(format_string<T...> fmt,
   return buf.count();
 }
 
+/// Formats `args` according to specifications in `fmt` and writes the
+/// output to `stdout`.
+/// @param fmt The format string.
+/// @param args The type-erased arguments to format.
 FMT_API void vprint(string_view fmt, format_args args);
+/// Formats `args` according to specifications in `fmt` and writes the
+/// output to the file `f`.
+/// @param f The file to write to.
+/// @param fmt The format string.
+/// @param args The type-erased arguments to format.
 FMT_API void vprint(FILE* f, string_view fmt, format_args args);
+/// Formats `args` according to specifications in `fmt` and writes the
+/// output to the file `f` followed by a newline.
+/// @param f The file to write to.
+/// @param fmt The format string.
+/// @param args The type-erased arguments to format.
 FMT_API void vprintln(FILE* f, string_view fmt, format_args args);
+/// Formats `args` according to specifications in `fmt` into a buffer and
+/// writes the buffer to the file `f` in a single write.
+/// @param f The file to write to.
+/// @param fmt The format string.
+/// @param args The type-erased arguments to format.
 FMT_API void vprint_buffered(FILE* f, string_view fmt, format_args args);
 
 /**
@@ -2904,6 +3396,9 @@ FMT_API void vprint_buffered(FILE* f, string_view fmt, format_args args);
  * **Example**:
  *
  *     fmt::print("The answer is {}.", 42);
+ *
+ * @param fmt The format string.
+ * @param args The arguments to format.
  */
 template <typename... T>
 FMT_INLINE void print(format_string<T...> fmt, T&&... args) {
@@ -2921,6 +3416,10 @@ FMT_INLINE void print(format_string<T...> fmt, T&&... args) {
  * **Example**:
  *
  *     fmt::print(stderr, "Don't {}!", "panic");
+ *
+ * @param f The file to write to.
+ * @param fmt The format string.
+ * @param args The arguments to format.
  */
 template <typename... T>
 FMT_INLINE void print(FILE* f, format_string<T...> fmt, T&&... args) {
@@ -2931,8 +3430,14 @@ FMT_INLINE void print(FILE* f, format_string<T...> fmt, T&&... args) {
                              : vprint(f, fmt.str, va);
 }
 
-/// Formats `args` according to specifications in `fmt` and writes the output
-/// to the file `f` followed by a newline.
+/**
+ * Formats `args` according to specifications in `fmt` and writes the output
+ * to the file `f` followed by a newline.
+ *
+ * @param f The file to write to.
+ * @param fmt The format string.
+ * @param args The arguments to format.
+ */
 template <typename... T>
 FMT_INLINE void println(FILE* f, format_string<T...> fmt, T&&... args) {
   vargs<T...> va = {{args...}};
@@ -2940,8 +3445,13 @@ FMT_INLINE void println(FILE* f, format_string<T...> fmt, T&&... args) {
   detail::vprint_mojibake(f, fmt.str, va, true);
 }
 
-/// Formats `args` according to specifications in `fmt` and writes the output
-/// to `stdout` followed by a newline.
+/**
+ * Formats `args` according to specifications in `fmt` and writes the output
+ * to `stdout` followed by a newline.
+ *
+ * @param fmt The format string.
+ * @param args The arguments to format.
+ */
 template <typename... T>
 FMT_INLINE void println(format_string<T...> fmt, T&&... args) {
   fmt::println(stdout, fmt, static_cast<T&&>(args)...);
